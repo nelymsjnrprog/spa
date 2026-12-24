@@ -5,12 +5,12 @@ import { quizService } from '../services/quizService';
 import { submissionService } from '../services/submissionService';
 import { questionService } from '../services/questionService';
 import { adminService } from '../services/adminService';
-import { Quiz, Submission } from '../core/types';
+import { QuizCatalogEntry, Submission } from '../core/types';
 import { useAuth } from '../auth/AuthProvider';
 import { APP_CONFIG } from '../core/config';
 
 const StudentDashboard: React.FC = () => {
-  const [quizzes, setQuizzes] = useState<Quiz[]>([]);
+  const [quizzes, setQuizzes] = useState<QuizCatalogEntry[]>([]);
   const [history, setHistory] = useState<Submission[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [finalizingIds, setFinalizingIds] = useState<Set<string>>(new Set());
@@ -39,7 +39,7 @@ const StudentDashboard: React.FC = () => {
     const now = Date.now();
     console.log("Dashboard Subscriptions starting for UID:", profile.uid);
     // 1. Subscribe to Quizzes
-    const unsubscribeQuizzes = quizService.subscribeToQuizzes((qDataRaw) => {
+    const unsubscribeQuizzes = quizService.subscribeToStudentQuizCatalog((qDataRaw) => {
       console.log("Raw quizzes received:", qDataRaw.length);
       // We use the latest profile from the outer scope carefully
       if (!profile) return;
@@ -49,14 +49,10 @@ const StudentDashboard: React.FC = () => {
         // NOTE: We do NOT filter by quiz.status here.
         // A quiz with status 'completed' (ended by admin) still shows on the dashboard
         // but the attempt button will be disabled in the UI below.
-        const studentEmail = profile.email?.toLowerCase().trim();
         const studentInst = profile.institution;
         const studentLevel = profile.level;
 
-        if (quiz.allowedUsers && quiz.allowedUsers.length > 0) {
-          const emailMatch = studentEmail && quiz.allowedUsers.some(u => u.toLowerCase().trim() === studentEmail);
-          if (!emailMatch) return false;
-        }
+        if (quiz.accessRestricted) return false;
 
         if (quiz.availableFrom && now < quiz.availableFrom) return false;
         if (quiz.availableUntil && now > quiz.availableUntil) return false;
@@ -88,19 +84,37 @@ const StudentDashboard: React.FC = () => {
       setQuizzesLoaded(true);
     });
 
-    const unsubscribeHistory = submissionService.subscribeToStudentResults(profile.uid, (hData) => {
-      setHistory(hData);
-      setHistoryLoaded(true);
-    }, (err) => {
-      console.error("History sub error:", err);
-      setHistoryLoaded(true);
-    });
-
     return () => {
       unsubscribeQuizzes();
-      unsubscribeHistory();
     };
   }, [profile?.uid]); // ONLY re-run if the user ID changes
+
+  useEffect(() => {
+    if (!profile?.uid || !quizzesLoaded) return;
+
+    const hasMembership = profile.membershipStatus === 'active' || profile.paid === true;
+    const allowedQuizIds = hasMembership
+      ? quizzes.map(quiz => quiz.id)
+      : profile.freeQuizId && quizzes.some(quiz => quiz.id === profile.freeQuizId)
+        ? [profile.freeQuizId]
+        : [];
+
+    setHistoryLoaded(false);
+    const unsubscribe = submissionService.subscribeToStudentResults(
+      profile.uid,
+      allowedQuizIds,
+      (results) => {
+        setHistory(results);
+        setHistoryLoaded(true);
+      },
+      (err) => {
+        console.error("History sub error:", err);
+        setHistoryLoaded(true);
+      }
+    );
+
+    return unsubscribe;
+  }, [profile?.uid, profile?.freeQuizId, profile?.membershipStatus, profile?.paid, quizzes, quizzesLoaded]);
 
   // Separate Heartbeat Effect to avoid loops
   useEffect(() => {
@@ -147,7 +161,7 @@ const StudentDashboard: React.FC = () => {
     setError(null);
   };
 
-  const autoFinalizeExpired = async (qList: Quiz[], hList: Submission[]) => {
+  const autoFinalizeExpired = async (qList: QuizCatalogEntry[], hList: Submission[]) => {
     const expiredActive = hList.filter(s => {
       if (s.status !== 'active') return false;
       const quiz = qList.find(q => q.id === s.quizId);
@@ -287,6 +301,11 @@ const StudentDashboard: React.FC = () => {
                 <span className="text-[10px] font-black text-slate-500 bg-slate-100 px-3 py-1 rounded-full">{quizzes.length} AVAILABLE</span>
               )}
             </div>
+            {profile?.membershipStatus !== 'active' && profile?.paid !== true && !profile?.freeQuizId && quizzes.length > 0 && (
+              <p className="text-xs font-medium text-emerald-700">
+                Choose one quiz to access for free. Membership unlocks the rest of your level’s published quizzes.
+              </p>
+            )}
 
             {!quizzesLoaded ? (
               <div className="grid sm:grid-cols-2 gap-6">
@@ -307,6 +326,8 @@ const StudentDashboard: React.FC = () => {
                   const isCompleted = submission?.status === 'completed';
                   const isActive = submission?.status === 'active';
                   const isExpired = isActive && submission && ((Date.now() - (submission.startedAt || submission.createdAt || 0)) > (quiz.timeLimit * 60 * 1000));
+                  const hasMembership = profile?.membershipStatus === 'active' || profile?.paid === true;
+                  const isPaymentLocked = !hasMembership && !!profile?.freeQuizId && profile.freeQuizId !== quiz.id;
 
                   return (
                     <Card key={quiz.id} className="p-3 flex items-center gap-4 hover:bg-slate-50/50 transition-all border-slate-100 shadow-none group">
@@ -347,7 +368,11 @@ const StudentDashboard: React.FC = () => {
 
                       {/* Action Button */}
                       <div className="shrink-0">
-                        {isCompleted ? (
+                        {isPaymentLocked ? (
+                          <Link to="/student/payment-required" aria-label="Unlock this quiz with membership" className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center hover:bg-amber-200 transition-all">
+                            <i className="fas fa-lock text-xs"></i>
+                          </Link>
+                        ) : isCompleted ? (
                           <Link to={`/student/results/${submission.id}`} className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center hover:bg-slate-800 transition-all active:scale-95 shadow-sm">
                              <i className="fas fa-arrow-right text-xs"></i>
                           </Link>

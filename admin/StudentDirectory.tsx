@@ -1,31 +1,50 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Navbar, Container, Card, Modal } from '../ui/Layout';
 import { userService } from '../services/userService';
 import { adminService } from '../services/adminService';
-import { collection, getDocs, query, where, limit, orderBy } from 'firebase/firestore';
+import { collection, getDocs, query, where, limit } from 'firebase/firestore';
 import { db } from '../core/firebase';
 import { UserProfile, PaymentRecord } from '../core/types';
 import { useAuth } from '../auth/AuthProvider';
+import { institutionService, Institution } from '../services/institutionService';
 
-type FilterTab = 'all' | 'paid' | 'unpaid';
+type PaymentFilter = 'all' | 'paid' | 'unpaid';
+type AccountFilter = 'all' | 'active' | 'blocked';
 
-const StudentDirectory: React.FC = () => {
+interface StudentFilters {
+  payment: PaymentFilter;
+  level: string;
+  institution: string;
+  account: AccountFilter;
+}
+
+const EMPTY_FILTERS: StudentFilters = {
+  payment: 'all',
+  level: '',
+  institution: '',
+  account: 'all'
+};
+
+const StudentDirectory: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const { profile, user } = useAuth();
   const [students, setStudents] = useState<UserProfile[]>([]);
+  const [institutions, setInstitutions] = useState<Institution[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filterTab, setFilterTab] = useState<FilterTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [levelFilter, setLevelFilter] = useState('');
-  const [institutionFilter, setInstitutionFilter] = useState('');
+  const [appliedFilters, setAppliedFilters] = useState<StudentFilters>(EMPTY_FILTERS);
+  const [draftFilters, setDraftFilters] = useState<StudentFilters>(EMPTY_FILTERS);
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const filterContainerRef = useRef<HTMLDivElement>(null);
   const [confirmModal, setConfirmModal] = useState<{ 
     type: 'delete' | 'block' | 'unblock' | 'promote' | 'mark_paid' | 'mark_unpaid'; 
     student: UserProfile; 
   } | null>(null);
 
   const isSuperAdmin = adminService.getEffectivePermission(profile) === 'super_admin';
+  const PageWrapper = embedded ? React.Fragment : Container;
 
   useEffect(() => {
     if (!isSuperAdmin) return;
@@ -35,6 +54,7 @@ const StudentDirectory: React.FC = () => {
       setStudents(data.filter(u => u.role === 'student'));
       setLoading(false);
     });
+    const unsubscribeInstitutions = institutionService.subscribeToInstitutions(setInstitutions);
 
     // Load payment records once
     const fetchPayments = async () => {
@@ -46,21 +66,31 @@ const StudentDirectory: React.FC = () => {
     };
     fetchPayments();
 
-
-    return () => unsubscribe();
+    return () => {
+      unsubscribe();
+      unsubscribeInstitutions();
+    };
   }, [isSuperAdmin]);
 
-  const paidUserIds = useMemo(() => {
-    const ids = new Set<string>();
-    payments.forEach(p => { if (p.userId) ids.add(p.userId); });
-    return ids;
-  }, [payments]);
+  useEffect(() => {
+    if (!isFilterOpen) return;
 
-  const paidUserEmails = useMemo(() => {
-    const emails = new Set<string>();
-    payments.forEach(p => { if (p.email) emails.add(p.email.toLowerCase()); });
-    return emails;
-  }, [payments]);
+    const handlePointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && !filterContainerRef.current?.contains(event.target)) {
+        setIsFilterOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsFilterOpen(false);
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isFilterOpen]);
 
   const isPaid = (student: UserProfile): { paid: boolean; method: 'manual' | 'uid' | 'email' | 'none' } => {
     if (student.membershipStatus === 'active') return { paid: true, method: 'manual' };
@@ -78,10 +108,8 @@ const StudentDirectory: React.FC = () => {
   };
 
   const allInstitutions = useMemo((): string[] => {
-    const set = new Set<string>();
-    students.forEach(s => { if (s.institution) set.add(s.institution); });
-    return Array.from(set).sort();
-  }, [students]);
+    return institutions.map(institution => institution.name);
+  }, [institutions]);
 
   const allLevels = useMemo((): string[] => {
     const set = new Set<string>();
@@ -92,13 +120,16 @@ const StudentDirectory: React.FC = () => {
 
   const filteredStudents = useMemo(() => {
     return students.filter(s => {
-      // Payment tab filter
-      if (filterTab === 'paid' && !isPaid(s).paid) return false;
-      if (filterTab === 'unpaid' && isPaid(s).paid) return false;
+      const paid = isPaid(s).paid;
+      if (appliedFilters.payment === 'paid' && !paid) return false;
+      if (appliedFilters.payment === 'unpaid' && paid) return false;
       // Level filter
-      if (levelFilter && (s.level || '100') !== levelFilter) return false;
+      if (appliedFilters.level && (s.level || '100') !== appliedFilters.level) return false;
       // Institution filter
-      if (institutionFilter && s.institution !== institutionFilter) return false;
+      if (appliedFilters.institution && s.institution !== appliedFilters.institution) return false;
+      // Account status filter
+      if (appliedFilters.account === 'active' && s.isBlocked) return false;
+      if (appliedFilters.account === 'blocked' && !s.isBlocked) return false;
       // Search filter
       const q = searchQuery.toLowerCase();
       if (q && !(
@@ -107,25 +138,34 @@ const StudentDirectory: React.FC = () => {
       )) return false;
       return true;
     });
-  }, [students, filterTab, searchQuery, levelFilter, institutionFilter, paidUserIds]);
+  }, [students, payments, appliedFilters, searchQuery]);
 
-  // Group filtered students by Level
-  const grouped = useMemo(() => {
-    return filteredStudents.reduce((acc, s) => {
-      const lvl = s.level || '100';
-      if (!acc[lvl]) acc[lvl] = [];
-      acc[lvl].push(s);
-      return acc;
-    }, {} as Record<string, UserProfile[]>);
-  }, [filteredStudents]);
+  const sortedStudents = useMemo(() => [...filteredStudents].sort((a, b) => {
+    const levelA = (a.level || '100').toLowerCase() === 'candidate' ? 400 : parseInt(a.level || '100', 10);
+    const levelB = (b.level || '100').toLowerCase() === 'candidate' ? 400 : parseInt(b.level || '100', 10);
+    return levelA - levelB || (a.displayName || '').localeCompare(b.displayName || '');
+  }), [filteredStudents]);
 
-  const sortedLevels = Object.keys(grouped).sort((a, b) => parseInt(a) - parseInt(b));
+  const activeFilterCount = Number(appliedFilters.payment !== 'all')
+    + Number(!!appliedFilters.level)
+    + Number(!!appliedFilters.institution)
+    + Number(appliedFilters.account !== 'all');
 
-  // ─── Stat Cards ─────────────────────────────────────────────────────────────
-  const totalStudents = students.length;
-  const paidCount = students.filter(s => isPaid(s).paid).length;
-  const unpaidCount = totalStudents - paidCount;
-  const blockedCount = students.filter(s => s.isBlocked).length;
+  const updateDraftFilter = <K extends keyof StudentFilters>(key: K, value: StudentFilters[K]) => {
+    setDraftFilters(current => ({ ...current, [key]: value }));
+  };
+
+  const applyFilters = () => {
+    setAppliedFilters(draftFilters);
+    setIsFilterOpen(false);
+  };
+
+  const resetFilters = () => {
+    setDraftFilters(EMPTY_FILTERS);
+    setAppliedFilters(EMPTY_FILTERS);
+    setSearchQuery('');
+    setIsFilterOpen(false);
+  };
 
   // ─── Actions ────────────────────────────────────────────────────────────────
   const executeAction = async () => {
@@ -181,401 +221,250 @@ const StudentDirectory: React.FC = () => {
   // ─── Guard: Super Admin only ─────────────────────────────────────────────────
   if (!isSuperAdmin) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-        <Navbar />
-        <div className="text-center p-12">
-          <i className="fas fa-shield-alt text-6xl text-slate-200 mb-4"></i>
-          <h2 className="text-2xl font-black text-black">Super Admin Access Required</h2>
-          <p className="text-black mt-2">This panel is restricted to Super Administrators.</p>
-          <Link to="/admin" className="mt-6 inline-block bg-primary-600 text-white px-8 py-3 rounded-xl font-bold hover:bg-primary-700 transition">
-            Return to Dashboard
-          </Link>
-        </div>
+      <div className={embedded ? '' : 'min-h-screen bg-slate-50'}>
+        {!embedded && <Navbar />}
+        <PageWrapper>
+          <div className="flex flex-col items-center justify-center py-16 text-center">
+            <i className="fas fa-shield-alt text-6xl text-slate-200 mb-4"></i>
+            <h2 className="text-2xl font-black text-black">Super Admin Access Required</h2>
+            <p className="text-black mt-2">This panel is restricted to Super Administrators.</p>
+            {!embedded && (
+              <Link to="/admin" className="mt-6 inline-block bg-primary-600 text-white px-8 py-3 rounded-xl font-bold hover:bg-primary-700 transition">
+                Return to Dashboard
+              </Link>
+            )}
+          </div>
+        </PageWrapper>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <Navbar />
-      <Container>
+    <div className={embedded ? '' : 'min-h-screen bg-slate-50'}>
+      {!embedded && <Navbar />}
+      <PageWrapper>
 
         {/* ── Header ────────────────────────────────────────────────────────── */}
-        <div className="mb-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="mb-5 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
-            <Link to="/admin/settings" className="text-primary-600 text-sm font-bold flex items-center mb-2 hover:translate-x-[-4px] transition-transform w-fit">
-              <i className="fas fa-arrow-left mr-2"></i> Back to Settings
-            </Link>
+            {!embedded && (
+              <Link to="/admin/settings" className="text-primary-600 text-sm font-bold flex items-center mb-2 hover:translate-x-[-4px] transition-transform w-fit">
+                <i className="fas fa-arrow-left mr-2"></i> Back to Settings
+              </Link>
+            )}
             <h1 className="text-2xl sm:text-3xl font-black text-black tracking-tight">Student Directory</h1>
-            <p className="text-black font-medium text-sm mt-0.5">
-              Full registry — payment status, level, and administrative controls.
-            </p>
           </div>
 
-          {/* Search */}
-          <div className="relative w-full sm:w-80">
-            <i className="fas fa-search absolute left-4 top-1/2 -translate-y-1/2 text-black text-xs"></i>
-            <input
-              type="text"
-              placeholder="Search name or email…"
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-3 rounded-xl bg-white border border-slate-200 text-sm focus:ring-2 focus:ring-primary-500 outline-none shadow-sm transition-all"
-            />
-          </div>
-        </div>
-
-        {/* ── Stat Cards ────────────────────────────────────────────────────── */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8">
-          {[
-            { label: 'Total Students', value: totalStudents, icon: 'fa-users', color: 'text-black', bg: 'bg-slate-50' },
-            { label: 'Paid Members', value: paidCount, icon: 'fa-check-circle', color: 'text-emerald-600', bg: 'bg-emerald-50' },
-            { label: 'Unpaid / Pending', value: unpaidCount, icon: 'fa-clock', color: 'text-amber-600', bg: 'bg-amber-50' },
-            { label: 'Blocked', value: blockedCount, icon: 'fa-ban', color: 'text-red-600', bg: 'bg-red-50' },
-          ].map((card, i) => (
-            <Card key={i} className="p-5 border-none shadow-xl shadow-slate-200/40 flex items-center justify-between">
-              <div>
-                <p className="text-[10px] font-black text-black uppercase tracking-widest mb-1">{card.label}</p>
-                <p className="text-3xl font-black text-black">
-                  {loading ? <span className="animate-pulse text-slate-300">…</span> : card.value}
-                </p>
-              </div>
-              <div className={`p-4 rounded-2xl ${card.bg} ${card.color} shadow-inner`}>
-                <i className={`fas ${card.icon} text-xl`}></i>
-              </div>
-            </Card>
-          ))}
-        </div>
-
-        {/* ── Filter Bar ────────────────────────────────────────────────────── */}
-        <div className="flex flex-col sm:flex-row gap-3 mb-8">
-          {/* Payment tabs */}
-          <div className="flex bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
-            {(['all', 'paid', 'unpaid'] as FilterTab[]).map(tab => (
+          <div ref={filterContainerRef} className="relative w-full sm:w-[22rem]">
+            <div className="flex items-center rounded-xl border border-slate-200 bg-white shadow-sm transition-all focus-within:ring-2 focus-within:ring-primary-500">
+              <i className="fas fa-search ml-4 text-xs text-slate-400" aria-hidden="true"></i>
+              <input
+                type="text"
+                placeholder="Search name or email..."
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                aria-label="Search students by name or email"
+                className="min-w-0 flex-1 border-0 bg-transparent px-3 py-3 text-sm outline-none focus:ring-0"
+              />
               <button
-                key={tab}
-                onClick={() => setFilterTab(tab)}
-                className={`flex-1 px-5 py-3 text-[11px] font-black uppercase tracking-widest transition-all ${
-                  filterTab === tab
-                    ? tab === 'paid' ? 'bg-emerald-600 text-white'
-                      : tab === 'unpaid' ? 'bg-amber-500 text-white'
-                      : 'bg-slate-900 text-white'
-                    : 'text-black hover:text-black'
+                type="button"
+                onClick={() => {
+                  setDraftFilters(appliedFilters);
+                  setIsFilterOpen(open => !open);
+                }}
+                aria-label={`Filters${activeFilterCount ? `, ${activeFilterCount} active` : ''}`}
+                aria-expanded={isFilterOpen}
+                className={`relative mr-1.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                  isFilterOpen ? 'bg-primary-50 text-primary-700' : 'text-slate-500 hover:bg-slate-100'
                 }`}
               >
-                {tab === 'all' ? `All (${totalStudents})` : tab === 'paid' ? `Paid (${paidCount})` : `Unpaid (${unpaidCount})`}
+                <i className="fas fa-filter text-sm" aria-hidden="true"></i>
+                {activeFilterCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary-600 px-1 text-[9px] font-bold text-white">
+                    {activeFilterCount}
+                  </span>
+                )}
               </button>
-            ))}
-          </div>
-
-          {/* Level filter */}
-          <select
-            value={levelFilter}
-            onChange={e => setLevelFilter(e.target.value)}
-            title="Filter by Level"
-            className="px-4 py-3 rounded-xl bg-white border border-slate-200 text-sm font-bold text-black focus:ring-2 focus:ring-primary-500 outline-none shadow-sm"
-          >
-            <option value="">All Levels</option>
-            {allLevels.map(l => (
-              <option key={l} value={l}>Level {l}</option>
-            ))}
-          </select>
-
-          {/* Institution filter */}
-          <select
-            value={institutionFilter}
-            onChange={e => {
-              setInstitutionFilter(e.target.value);
-            }}
-            title="Filter by Institution"
-            className="px-4 py-3 rounded-xl bg-white border border-slate-200 text-sm font-bold text-black focus:ring-2 focus:ring-primary-500 outline-none shadow-sm flex-1"
-          >
-            <option value="">All Institutions</option>
-            {allInstitutions.map(inst => (
-              <option key={inst} value={inst}>{inst}</option>
-            ))}
-          </select>
-
-        </div>
-
-        {/* ── Student Table ─────────────────────────────────────────────────── */}
-        <div className="space-y-10">
-          {loading ? (
-            <Card className="p-20 text-center border-none shadow-xl">
-              <div className="flex flex-col items-center text-slate-300">
-                <div className="w-12 h-12 border-4 border-primary-400 border-t-transparent rounded-full animate-spin mb-4"></div>
-                <p className="text-xs font-black uppercase tracking-widest animate-pulse">Loading Registry…</p>
-              </div>
-            </Card>
-          ) : filteredStudents.length === 0 ? (
-            <div className="py-24 flex flex-col items-center justify-center border-4 border-dashed border-slate-200 rounded-[3rem] text-slate-300">
-              <i className="fas fa-user-slash text-6xl mb-4 opacity-20"></i>
-              <p className="font-black uppercase tracking-widest text-sm">No students match your filters</p>
             </div>
-          ) : (
-            sortedLevels.map(level => (
-              <div key={level}>
-                {/* Level separator */}
-                <div className="flex items-center space-x-4 mb-4">
-                  <div className="h-px flex-1 bg-slate-200"></div>
-                  <div className="flex items-center space-x-2 bg-primary-600 text-white px-4 py-1.5 rounded-full">
-                    <i className="fas fa-layer-group text-[10px]"></i>
-                    <span className="text-[11px] font-black uppercase tracking-widest">Level {level}</span>
-                    <span className="bg-white/20 text-white text-[10px] font-black px-2 py-0.5 rounded-full">
-                      {grouped[level].length}
-                    </span>
-                  </div>
-                  <div className="h-px flex-1 bg-slate-200"></div>
+
+            {isFilterOpen && (
+              <div className="absolute left-0 right-0 z-30 mt-2 rounded-xl border border-slate-200 bg-white p-4 shadow-xl animate-in fade-in slide-in-from-top-2 duration-150 sm:left-auto sm:right-0 sm:w-[22rem]">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="text-xs font-semibold text-slate-600">
+                    Payment Status
+                    <select
+                      value={draftFilters.payment}
+                      onChange={event => updateDraftFilter('payment', event.target.value as PaymentFilter)}
+                      className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-800 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
+                    >
+                      <option value="all">All</option>
+                      <option value="paid">Paid</option>
+                      <option value="unpaid">Unpaid / Pending</option>
+                    </select>
+                  </label>
+                  <label className="text-xs font-semibold text-slate-600">
+                    Academic Level
+                    <select
+                      value={draftFilters.level}
+                      onChange={event => updateDraftFilter('level', event.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-800 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
+                    >
+                      <option value="">All Levels</option>
+                      {allLevels.map(level => (
+                        <option key={level} value={level}>{level.toLowerCase() === 'candidate' ? 'Candidate' : `Level ${level}`}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="text-xs font-semibold text-slate-600">
+                    Institution
+                    <select
+                      value={draftFilters.institution}
+                      onChange={event => updateDraftFilter('institution', event.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-800 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
+                    >
+                      <option value="">All Institutions</option>
+                      {allInstitutions.map(institution => (
+                        <option key={institution} value={institution}>{institution}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="text-xs font-semibold text-slate-600">
+                    Account Status
+                    <select
+                      value={draftFilters.account}
+                      onChange={event => updateDraftFilter('account', event.target.value as AccountFilter)}
+                      className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-800 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
+                    >
+                      <option value="all">All</option>
+                      <option value="active">Active</option>
+                      <option value="blocked">Blocked</option>
+                    </select>
+                  </label>
                 </div>
-
-                <Card className="overflow-hidden border-none shadow-xl shadow-slate-200/50">
-                  {/* Desktop Table View */}
-                  <div className="hidden md:block">
-                    <table className="w-full text-left">
-                      <thead className="bg-slate-900 text-[10px] font-black text-black uppercase tracking-widest">
-                        <tr>
-                          <th className="px-6 py-4 text-slate-200">Student</th>
-                          <th className="px-6 py-4 hidden lg:table-cell">Institution</th>
-                          <th className="px-6 py-4">Payment</th>
-                          <th className="px-6 py-4 hidden sm:table-cell">Joined</th>
-                          <th className="px-6 py-4 text-right">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-50">
-                        {grouped[level]
-                          .sort((a, b) => (a.displayName || '').localeCompare(b.displayName || ''))
-                          .map(student => {
-                            const paid = isPaid(student);
-                            const isLoading = actionLoading === student.uid;
-                            const canPromote = parseInt(student.level || '100') < 300;
-
-                            return (
-                              <tr
-                                key={student.uid}
-                                className={`group transition-colors ${
-                                  student.isBlocked ? 'bg-red-50/40' : 'hover:bg-slate-50/60'
-                                } ${isLoading ? 'opacity-50 pointer-events-none' : ''}`}
-                              >
-                                {/* Identity */}
-                                <td className="px-6 py-5">
-                                  <div className="flex items-center gap-3">
-                                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-base shadow-sm flex-shrink-0 transition-transform group-hover:scale-105 ${
-                                      student.isBlocked ? 'bg-red-100 text-red-600' : paid.paid ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-600'
-                                    }`}>
-                                      {(student.displayName || 'S').charAt(0).toUpperCase()}
-                                    </div>
-                                    <div className="min-w-0">
-                                      <div className="flex items-center gap-2 flex-wrap">
-                                        <p className={`font-black text-sm leading-tight ${student.isBlocked ? 'text-red-900' : 'text-black'}`}>
-                                          {student.displayName || 'Unnamed'}
-                                        </p>
-                                        {student.isBlocked && (
-                                          <span className="text-[8px] font-black bg-red-600 text-white px-1.5 py-0.5 rounded-full uppercase">Blocked</span>
-                                        )}
-                                      </div>
-                                      <p className="text-[11px] text-black font-medium truncate">{student.email}</p>
-                                      {student.phoneNumber && (
-                                        <p className="text-[10px] text-primary-600 font-bold mt-0.5">
-                                          <i className="fas fa-phone-alt mr-1 text-[8px]"></i>{student.phoneNumber}
-                                        </p>
-                                      )}
-                                    </div>
-                                  </div>
-                                </td>
-
-
-                                {/* Institution */}
-                                <td className="px-6 py-5 hidden lg:table-cell">
-                                  <span className="text-xs font-bold text-black">
-                                    {student.institution || '—'}
-                                  </span>
-                                </td>
-
-                                {/* Payment Badge */}
-                                <td className="px-6 py-5">
-                                  {paid.paid ? (
-                                    <div className="flex flex-col">
-                                      <span className="inline-flex items-center gap-1.5 bg-emerald-50 text-emerald-700 border border-emerald-100 text-[10px] font-black px-3 py-1.5 rounded-full uppercase tracking-tighter">
-                                        <i className="fas fa-check-circle text-[8px]"></i>Paid
-                                      </span>
-                                      {paid.method === 'email' && (
-                                        <span className="text-[8px] font-bold text-emerald-400 mt-1 flex items-center">
-                                          <i className="fas fa-at mr-1"></i> Match by Email
-                                        </span>
-                                      )}
-                                      {paid.method === 'manual' && (
-                                        <span className="text-[8px] font-bold text-primary-400 mt-1 flex items-center">
-                                          <i className="fas fa-user-edit mr-1"></i> Manual Entry
-                                        </span>
-                                      )}
-                                    </div>
-                                  ) : (
-                                    <span className="inline-flex items-center gap-1.5 bg-amber-50 text-amber-700 border border-amber-100 text-[10px] font-black px-3 py-1.5 rounded-full uppercase tracking-tighter">
-                                      <i className="fas fa-clock text-[8px]"></i>Unpaid
-                                    </span>
-                                  )}
-                                </td>
-
-                                {/* Joined */}
-                                <td className="px-6 py-5 hidden sm:table-cell text-xs font-bold text-black">
-                                  {student.createdAt ? new Date(student.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Legacy'}
-                                </td>
-
-                                {/* Actions */}
-                                <td className="px-6 py-5 text-right">
-                                  {isLoading ? (
-                                    <span className="text-[10px] font-black text-primary-500 uppercase animate-pulse">Working…</span>
-                                  ) : (
-                                    <div className="flex items-center justify-end gap-3">
-                                      {/* Promote */}
-                                      <button
-                                        onClick={() => canPromote && setConfirmModal({ type: 'promote', student })}
-                                        disabled={!canPromote}
-                                        title={canPromote ? `Promote to Level ${parseInt(student.level || '100') + 100}` : 'Already at max level'}
-                                        className={`text-[10px] font-black uppercase tracking-widest transition ${
-                                          canPromote ? 'text-primary-600 hover:text-primary-800' : 'text-slate-200 cursor-not-allowed'
-                                        }`}
-                                      >
-                                        <i className="fas fa-level-up-alt mr-1"></i>Promote
-                                      </button>
-
-                                      {/* Block / Unblock */}
-                                      <button
-                                        onClick={() => setConfirmModal({ type: student.isBlocked ? 'unblock' : 'block', student })}
-                                        className={`text-[10px] font-black uppercase tracking-widest transition ${
-                                          student.isBlocked ? 'text-emerald-600 hover:text-emerald-800' : 'text-amber-600 hover:text-amber-800'
-                                        }`}
-                                      >
-                                        <i className={`fas ${student.isBlocked ? 'fa-unlock' : 'fa-lock'} mr-1`}></i>
-                                        {student.isBlocked ? 'Unblock' : 'Block'}
-                                      </button>
-
-                                      {/* Payment Toggle */}
-                                      <button
-                                        onClick={() => setConfirmModal({ type: paid.paid ? 'mark_unpaid' : 'mark_paid', student })}
-                                        className={`text-[10px] font-black uppercase tracking-widest transition ${
-                                          paid.paid ? 'text-black hover:text-amber-600' : 'text-emerald-600 hover:text-emerald-800'
-                                        }`}
-                                      >
-                                        <i className={`fas ${paid.paid ? 'fa-times-circle' : 'fa-money-bill-wave'} mr-1`}></i>
-                                        {paid.paid ? 'Revoke Paid' : 'Mark Paid'}
-                                      </button>
-
-                                      {/* Remove */}
-                                      <button
-                                        onClick={() => setConfirmModal({ type: 'delete', student })}
-                                        className="text-[10px] font-black uppercase tracking-widest text-red-500 hover:text-red-700 transition"
-                                      >
-                                        <i className="fas fa-trash-alt mr-1"></i>Remove
-                                      </button>
-                                    </div>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {/* Mobile Card View */}
-                  <div className="md:hidden divide-y divide-slate-100">
-                    {grouped[level]
-                      .sort((a, b) => (a.displayName || '').localeCompare(b.displayName || ''))
-                      .map(student => {
-                        const paid = isPaid(student);
-                        const isLoading = actionLoading === student.uid;
-                        const canPromote = parseInt(student.level || '100') < 300;
-
-                        return (
-                          <div key={student.uid} className={`p-4 space-y-4 ${student.isBlocked ? 'bg-red-50/30' : ''} ${isLoading ? 'opacity-50' : ''}`}>
-                            <div className="flex items-center gap-3">
-                              <div className={`w-12 h-12 rounded-2xl flex items-center justify-center font-black text-lg shadow-sm flex-shrink-0 ${
-                                student.isBlocked ? 'bg-red-100 text-red-600' : paid.paid ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-600'
-                              }`}>
-                                {(student.displayName || 'S').charAt(0).toUpperCase()}
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <p className="font-black text-black truncate max-w-[150px]">{student.displayName || 'Unnamed'}</p>
-                                  {student.isBlocked && <span className="text-[8px] font-black bg-red-600 text-white px-1.5 py-0.5 rounded-full uppercase">Blocked</span>}
-                                </div>
-                                <p className="text-xs text-black font-medium truncate">{student.email}</p>
-                                {student.phoneNumber && (
-                                  <p className="text-[10px] text-primary-600 font-bold mt-1">
-                                    <i className="fas fa-phone-alt mr-1 text-[8px]"></i>{student.phoneNumber}
-                                  </p>
-                                )}
-                              </div>
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-2 text-[10px] font-black uppercase tracking-widest">
-                                <div className="bg-slate-50 p-2 rounded-xl">
-                                   <p className="text-black mb-0.5">Academic Level</p>
-                                   <p className="text-black">Level {student.level || '100'}</p>
-                                </div>
-                               <div className="bg-slate-50 p-2 rounded-xl">
-                                  <p className="text-black mb-0.5">Institution</p>
-                                  <p className="text-black truncate">{student.institution || '—'}</p>
-                               </div>
-                            </div>
-
-                            <div className="flex items-center justify-between">
-                               {paid.paid ? (
-                                  <div className="flex flex-col">
-                                    <span className="inline-flex items-center gap-1.5 bg-emerald-50 text-emerald-700 border border-emerald-100 text-[10px] font-black px-3 py-1.5 rounded-full uppercase tracking-tighter">
-                                      <i className="fas fa-check-circle text-[8px]"></i>Paid Member
-                                    </span>
-                                    {paid.method === 'email' && <span className="text-[8px] font-bold text-emerald-500 mt-1 uppercase tracking-tighter"><i className="fas fa-at mr-1"></i>Email Match</span>}
-                                    {paid.method === 'manual' && <span className="text-[8px] font-bold text-primary-500 mt-1 uppercase tracking-tighter"><i className="fas fa-edit mr-1"></i>Manual Override</span>}
-                                  </div>
-                               ) : (
-                                 <span className="inline-flex items-center gap-1.5 bg-amber-50 text-amber-700 border border-amber-100 text-[10px] font-black px-3 py-1.5 rounded-full uppercase tracking-tighter">
-                                   <i className="fas fa-clock text-[8px]"></i>Unpaid / Pending
-                                 </span>
-                               )}
-                               <p className="text-[10px] text-slate-300 font-bold">Joined {student.createdAt ? new Date(student.createdAt).toLocaleDateString() : 'Legacy'}</p>
-                             </div>
-
-                             <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-50">
-                               <button 
-                                 onClick={() => canPromote && setConfirmModal({ type: 'promote', student })}
-                                 disabled={!canPromote}
-                                 className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl border-2 font-black text-[10px] uppercase tracking-widest transition ${canPromote ? 'border-primary-100 text-primary-600 bg-primary-50 active:bg-primary-100' : 'border-slate-50 text-slate-200 bg-slate-50'}`}
-                               >
-                                 <i className="fas fa-level-up-alt"></i> Promote
-                               </button>
-                               <button 
-                                 onClick={() => setConfirmModal({ type: student.isBlocked ? 'unblock' : 'block', student })}
-                                 className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl border-2 font-black text-[10px] uppercase tracking-widest transition ${student.isBlocked ? 'border-emerald-100 text-emerald-600 bg-emerald-50 active:bg-emerald-100' : 'border-amber-100 text-amber-600 bg-amber-50 active:bg-amber-100'}`}
-                               >
-                                 <i className={`fas ${student.isBlocked ? 'fa-unlock' : 'fa-lock'}`}></i> {student.isBlocked ? 'Un' : ''}Block
-                               </button>
-                                <button 
-                                 onClick={() => setConfirmModal({ type: paid.paid ? 'mark_unpaid' : 'mark_paid', student })}
-                                 className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl border-2 font-black text-[10px] uppercase tracking-widest transition ${paid.paid ? 'border-amber-100 text-amber-600 bg-amber-50' : 'border-emerald-100 text-emerald-600 bg-emerald-50'}`}
-                               >
-                                 <i className={`fas ${paid.paid ? 'fa-times-circle' : 'fa-money-bill-wave'}`}></i> {paid.paid ? 'Revoke' : 'Pay'}
-                               </button>
-                               <button 
-                                 onClick={() => setConfirmModal({ type: 'delete', student })}
-                                 className="flex items-center justify-center px-4 py-3 rounded-xl border-2 border-red-100 text-red-500 bg-red-50 active:bg-red-100 transition"
-                                 title="Delete Student"
-                               >
-                                 <i className="fas fa-trash-alt"></i>
-                               </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                  </div>
-                </Card>
+                <div className="mt-4 flex flex-col-reverse gap-2 border-t border-slate-100 pt-3 sm:flex-row sm:justify-between">
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+                  >
+                    Reset Filters
+                  </button>
+                  <button
+                    type="button"
+                    onClick={applyFilters}
+                    className="rounded-lg bg-primary-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-primary-700"
+                  >
+                    Apply Filters
+                  </button>
+                </div>
               </div>
-            ))
-          )}
+            )}
+          </div>
         </div>
 
-      </Container>
+        {/* ── Spreadsheet-style student table ──────────────────────────────── */}
+        <div className="mb-2 flex items-center justify-between text-xs text-slate-500">
+          <span>Student records</span>
+          <span>{filteredStudents.length} of {students.length}</span>
+        </div>
+        <Card className="overflow-hidden border border-slate-300 shadow-sm">
+          <div className="max-h-[70vh] overflow-auto">
+            <table className="w-full min-w-[1450px] border-collapse text-left text-xs">
+              <thead>
+                <tr>
+                  {['#', 'Student', 'Email', 'Phone', 'Institution', 'Program', 'Level', 'Payment', 'Joined', 'Account status', 'Actions'].map((heading) => (
+                    <th key={heading} scope="col" className="sticky top-0 z-10 border border-slate-300 bg-slate-100 px-3 py-3 text-[10px] font-black uppercase tracking-wide text-slate-700">
+                      {heading}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr>
+                    <td colSpan={11} className="border border-slate-300 px-6 py-16 text-center font-medium text-slate-500">
+                      <i className="fas fa-circle-notch mb-3 block animate-spin text-xl"></i>
+                      Loading student records...
+                    </td>
+                  </tr>
+                ) : sortedStudents.length === 0 ? (
+                  <tr>
+                    <td colSpan={11} className="border border-slate-300 px-6 py-16 text-center italic text-slate-500">
+                      No students match your filters.
+                    </td>
+                  </tr>
+                ) : (
+                  sortedStudents.map((student, index) => {
+                    const paid = isPaid(student);
+                    const isWorking = actionLoading === student.uid;
+                    const canPromote = parseInt(student.level || '100', 10) < 300;
+                    return (
+                      <tr key={student.uid} className={`odd:bg-white even:bg-slate-50 hover:bg-sky-50 ${student.isBlocked ? 'text-red-900' : 'text-slate-800'} ${isWorking ? 'opacity-50' : ''}`}>
+                        <td className="border border-slate-200 px-3 py-2.5 text-right tabular-nums text-slate-500">{index + 1}</td>
+                        <td className="border border-slate-200 px-3 py-2.5 font-semibold">{student.displayName || 'Unnamed'}</td>
+                        <td className="border border-slate-200 px-3 py-2.5">{student.email || '—'}</td>
+                        <td className="border border-slate-200 px-3 py-2.5">{student.phoneNumber || '—'}</td>
+                        <td className="border border-slate-200 px-3 py-2.5">{student.institution || '—'}</td>
+                        <td className="border border-slate-200 px-3 py-2.5">{student.program || '—'}</td>
+                        <td className="border border-slate-200 px-3 py-2.5">{(student.level || '100').toLowerCase() === 'candidate' ? 'Candidate' : `Level ${student.level || '100'}`}</td>
+                        <td className={`border border-slate-200 px-3 py-2.5 font-semibold ${paid.paid ? 'text-emerald-700' : 'text-amber-700'}`}>
+                          {paid.paid ? 'Paid' : 'Unpaid'}
+                        </td>
+                        <td className="border border-slate-200 px-3 py-2.5 whitespace-nowrap">
+                          {student.createdAt ? new Date(student.createdAt).toLocaleDateString() : 'Legacy'}
+                        </td>
+                        <td className="border border-slate-200 px-3 py-2.5">{student.isBlocked ? 'Blocked' : 'Active'}</td>
+                        <td className="border border-slate-200 px-3 py-2.5">
+                          {isWorking ? (
+                            <span className="font-semibold text-primary-600">Working...</span>
+                          ) : (
+                            <div className="flex items-center gap-1">
+                              <button
+                                onClick={() => canPromote && setConfirmModal({ type: 'promote', student })}
+                                disabled={!canPromote}
+                                title={canPromote ? 'Promote student' : 'Already at maximum level'}
+                                aria-label={`Promote ${student.displayName}`}
+                                className="rounded px-2 py-1 text-primary-700 hover:bg-primary-50 disabled:cursor-not-allowed disabled:text-slate-300"
+                              >
+                                <i className="fas fa-level-up-alt"></i>
+                              </button>
+                              <button
+                                onClick={() => setConfirmModal({ type: student.isBlocked ? 'unblock' : 'block', student })}
+                                title={student.isBlocked ? 'Unblock student' : 'Block student'}
+                                aria-label={`${student.isBlocked ? 'Unblock' : 'Block'} ${student.displayName}`}
+                                className="rounded px-2 py-1 text-amber-700 hover:bg-amber-50"
+                              >
+                                <i className={`fas ${student.isBlocked ? 'fa-unlock' : 'fa-lock'}`}></i>
+                              </button>
+                              <button
+                                onClick={() => setConfirmModal({ type: paid.paid ? 'mark_unpaid' : 'mark_paid', student })}
+                                title={paid.paid ? 'Revoke paid status' : 'Mark as paid'}
+                                aria-label={`${paid.paid ? 'Revoke payment for' : 'Mark paid'} ${student.displayName}`}
+                                className={`rounded px-2 py-1 hover:bg-emerald-50 ${paid.paid ? 'text-amber-700' : 'text-emerald-700'}`}
+                              >
+                                <i className={`fas ${paid.paid ? 'fa-times-circle' : 'fa-money-bill-wave'}`}></i>
+                              </button>
+                              <button
+                                onClick={() => setConfirmModal({ type: 'delete', student })}
+                                title="Remove student"
+                                aria-label={`Remove ${student.displayName}`}
+                                className="rounded px-2 py-1 text-red-600 hover:bg-red-50"
+                              >
+                                <i className="fas fa-trash-alt"></i>
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+
+      </PageWrapper>
 
       {/* Centralized Confirmation Modal */}
       <Modal

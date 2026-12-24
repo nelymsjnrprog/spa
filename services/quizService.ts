@@ -11,10 +11,12 @@ import {
   deleteDoc,
   onSnapshot,
   limit,
-  writeBatch
+  writeBatch,
+  runTransaction
 } from 'firebase/firestore';
-import { db } from '../core/firebase';
-import { Quiz } from '../core/types';
+import { httpsCallable } from 'firebase/functions';
+import { db, functions } from '../core/firebase';
+import { Quiz, QuizCatalogEntry } from '../core/types';
 
 /**
  * quizService - Exam Availability & Management
@@ -50,6 +52,43 @@ export const quizService = {
     });
   },
 
+  subscribeToStudentQuizCatalog(callback: (quizzes: QuizCatalogEntry[]) => void, onError?: (error: any) => void) {
+    const q = query(
+      collection(db, 'quiz_catalog'),
+      where('published', '==', true),
+      limit(500)
+    );
+    return onSnapshot(q, (snapshot) => {
+      const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as QuizCatalogEntry));
+      callback(data.sort((a, b) => b.createdAt - a.createdAt));
+    }, (error) => {
+      console.error("Student quiz catalog subscription error:", error);
+      if (onError) onError(error);
+    });
+  },
+
+  async claimFreeQuiz(userId: string, quizId: string): Promise<boolean> {
+    const userRef = doc(db, 'users', userId);
+    return runTransaction(db, async (transaction) => {
+      const userSnapshot = await transaction.get(userRef);
+      if (!userSnapshot.exists()) {
+        throw new Error('Student profile not found.');
+      }
+
+      const profile = userSnapshot.data();
+      if (profile.membershipStatus === 'active' || profile.paid === true) {
+        return true;
+      }
+
+      if (profile.freeQuizId) {
+        return profile.freeQuizId === quizId;
+      }
+
+      transaction.update(userRef, { freeQuizId: quizId });
+      return true;
+    });
+  },
+
   async getQuiz(id: string): Promise<Quiz | null> {
     const docSnap = await getDoc(doc(db, 'quizzes', id));
     return docSnap.exists() ? ({ id: docSnap.id, ...docSnap.data() } as Quiz) : null;
@@ -66,15 +105,17 @@ export const quizService = {
   },
 
   async getQuizByCode(code: string): Promise<Quiz | null> {
-    const q = query(
-      collection(db, 'quizzes'),
-      where('quizCode', '==', code),
-      where('published', '==', true),
-      limit(1)
-    );
-    const snapshot = await getDocs(q);
-    if (snapshot.empty) return null;
-    return { id: snapshot.docs[0].id, ...snapshot.docs[0].data() } as Quiz;
+    const snapshot = await getDoc(doc(db, 'quiz_codes', code));
+    if (!snapshot.exists() || snapshot.data().published !== true) return null;
+    return {
+      id: snapshot.data().quizId,
+      availableUntil: snapshot.data().availableUntil || undefined,
+    } as Quiz;
+  },
+
+  async backfillStudentQuizCatalog(): Promise<void> {
+    const backfill = httpsCallable(functions, 'backfillStudentQuizCatalog');
+    await backfill();
   },
 
   async createQuiz(data: Partial<Quiz>, uid: string): Promise<string> {

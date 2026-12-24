@@ -3,6 +3,7 @@ import { Navbar, Container, Card } from '../ui/Layout';
 import { adminService } from '../services/adminService';
 import { userService } from '../services/userService';
 import { institutionService, Institution } from '../services/institutionService';
+import { quizService } from '../services/quizService';
 import { useAuth } from '../auth/AuthProvider';
 import { UserProfile } from '../core/types';
 import { Link } from 'react-router-dom';
@@ -18,7 +19,7 @@ const AdminDashboard: React.FC = () => {
   const [institutions, setInstitutions] = useState<Institution[]>([]);
 
   const isSystemOwner = user?.email?.toLowerCase() === 'nelymsjnr@gmail.com' || user?.uid === 'lcfFiLMTu3WULPpiXb4joCX1W3s1';
-  const isSuperAdmin = profile?.adminPermission === 'super_admin' || isSystemOwner;
+  const isSuperAdmin = adminService.getEffectivePermission(profile) === 'super_admin' || isSystemOwner;
   
   const assignedInstitutions = useMemo(() => {
     if (isSuperAdmin) return [];
@@ -34,6 +35,14 @@ const AdminDashboard: React.FC = () => {
     }, 30000);
     return () => clearInterval(interval);
   }, [user, role]);
+
+  useEffect(() => {
+    if (!user || role !== 'admin') return;
+    quizService.backfillStudentQuizCatalog().catch((err) => {
+      console.error("Student quiz catalog migration failed:", err);
+      setError("Could not sync published quizzes for student access. Please refresh or contact support.");
+    });
+  }, [user?.uid, role]);
 
   // Fetch and filter students
   useEffect(() => {
@@ -133,6 +142,22 @@ const AdminDashboard: React.FC = () => {
           </div>
         )}
 
+        {isSuperAdmin && (
+          <div className="mb-8 max-w-xl">
+            <Link to="/admin/students" className="group">
+              <Card className="flex items-center gap-4 rounded-2xl border border-slate-200 p-5 shadow-sm transition hover:border-primary-300 hover:shadow-lg">
+                <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 transition group-hover:bg-indigo-600 group-hover:text-white">
+                  <i className="fas fa-users text-xl" aria-hidden="true"></i>
+                </span>
+                <span>
+                  <span className="block font-black text-slate-900">Student Directory</span>
+                  <span className="mt-1 block text-xs font-medium text-slate-500">View and manage student records</span>
+                </span>
+                <i className="fas fa-chevron-right ml-auto text-slate-300 transition group-hover:translate-x-1 group-hover:text-primary-600" aria-hidden="true"></i>
+              </Card>
+            </Link>
+          </div>
+        )}
 
         {/* Institution Breakdown */}
         {(isSuperAdmin || assignedInstitutions.length > 0) && institutionStats.length > 0 && (

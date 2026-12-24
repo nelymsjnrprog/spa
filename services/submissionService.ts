@@ -26,18 +26,16 @@ const getSessionId = () => localStorage.getItem('smartprep_sid') || localStorage
 export const submissionService = {
   /**
    * Identifies if the student has an existing submission for this specific quiz.
-   * Fetches up to 100 of the student's recent submissions and filters locally 
-   * to avoid requiring complex composite indexes while maintaining accuracy.
    */
   async getSubmission(quizId: string, userId: string): Promise<Submission | null> {
     const q = query(
       collection(db, 'submissions'),
       where('studentId', '==', userId),
-      limit(100)
+      where('quizId', '==', quizId),
+      limit(1)
     );
     const snapshot = await getDocs(q);
     const subs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Submission));
-    // Find the submission for the specific quiz among the student's records
     return subs.find(s => s.quizId === quizId) || null;
   },
 
@@ -173,20 +171,38 @@ export const submissionService = {
     });
   },
 
-  subscribeToStudentResults(studentId: string, callback: (submissions: Submission[]) => void, onError?: (error: any) => void) {
-    const q = query(
-      collection(db, 'submissions'),
-      where('studentId', '==', studentId),
-      limit(500)
-    );
-    return onSnapshot(q, (snapshot) => {
-      const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Submission));
-      const sorted = data.sort((a, b) => (b.completedAt || b.createdAt) - (a.completedAt || a.createdAt));
-      callback(sorted);
-    }, (error) => {
-      console.error("Student results subscription error:", error);
-      if (onError) onError(error);
+  subscribeToStudentResults(studentId: string, quizIds: string[], callback: (submissions: Submission[]) => void, onError?: (error: any) => void) {
+    if (quizIds.length === 0) {
+      callback([]);
+      return () => {};
+    }
+
+    const groups: string[][] = [];
+    const quizIdsPerQuery = 5;
+    for (let index = 0; index < quizIds.length; index += quizIdsPerQuery) {
+      groups.push(quizIds.slice(index, index + quizIdsPerQuery));
+    }
+    const resultsByGroup: Submission[][] = groups.map(() => []);
+    const unsubscribe = groups.map((group, index) => {
+      const q = query(
+        collection(db, 'submissions'),
+        where('studentId', '==', studentId),
+        where('quizId', 'in', group),
+        limit(500)
+      );
+      return onSnapshot(q, (snapshot) => {
+        resultsByGroup[index] = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Submission));
+        const sorted = resultsByGroup.flat().sort(
+          (a, b) => (b.completedAt || b.createdAt) - (a.completedAt || a.createdAt)
+        );
+        callback(sorted);
+      }, (error) => {
+        console.error("Student results subscription error:", error);
+        if (onError) onError(error);
+      });
     });
+
+    return () => unsubscribe.forEach(stop => stop());
   },
 
   async updatePresence(submissionId: string, currentQuestionIndex: number): Promise<void> {

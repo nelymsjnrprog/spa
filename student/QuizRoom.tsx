@@ -324,7 +324,7 @@ const QuizRoom: React.FC = () => {
     if (id && profile) {
       initialCheck(id, profile.uid);
     }
-  }, [id, profile]);
+  }, [id, profile?.uid]);
 
   useEffect(() => {
     if (examStarted && quiz && sessionStartTime > 0 && !isTimeUp && quiz.status === 'active') {
@@ -354,6 +354,12 @@ const QuizRoom: React.FC = () => {
     try {
       setLoading(true);
       setError(null);
+
+      const hasQuizAccess = await quizService.claimFreeQuiz(userId, quizId);
+      if (!hasQuizAccess) {
+        navigate('/student/payment-required');
+        return;
+      }
 
       // Real-time subscription for quiz updates
       if (unsubscribeRef.current) unsubscribeRef.current();

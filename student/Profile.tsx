@@ -31,9 +31,13 @@ const Profile: React.FC = () => {
     return () => unsubscribe();
   }, [profile]);
 
-  const handleLogout = () => {
-    logout();
-    navigate('/login');
+  const handleLogout = async () => {
+    try {
+      await logout();
+      navigate('/login', { replace: true });
+    } catch (error) {
+      console.error('Logout failed:', error);
+    }
   };
 
   const handleSaveProfile = async () => {

@@ -36,8 +36,8 @@ import Profile from './student/Profile';
 import Library from './student/Library';
 import AnswerReview from './student/AnswerReview';
 import PaymentRequiredView from './student/PaymentRequiredView';
-import MembershipGuard from './components/MembershipGuard';
 import ScrollToTop from './components/ScrollToTop';
+import MembershipGuard from './components/MembershipGuard';
 
 const App: React.FC = () => {
   const navigate = useNavigate();
@@ -67,6 +67,7 @@ const App: React.FC = () => {
       <Routes>
         {/* Public Routes */}
           <Route path="/" element={<LandingPage />} />
+          <Route path="/login" element={<LandingPage />} />
           <Route path="/verify-email" element={<VerifyEmail />} />
 
           {/* Auth Dispatcher */}
@@ -183,7 +184,21 @@ const App: React.FC = () => {
               </RoleGuard>
             </AuthGuard>
           } />
+          <Route path="/admin/institution/:institutionName/level/:level/registry" element={
+            <AuthGuard>
+              <RoleGuard allowedRole="admin">
+                <LevelManagement />
+              </RoleGuard>
+            </AuthGuard>
+          } />
           <Route path="/admin/level/:level" element={
+            <AuthGuard>
+              <RoleGuard allowedRole="admin">
+                <LevelManagement />
+              </RoleGuard>
+            </AuthGuard>
+          } />
+          <Route path="/admin/level/:level/registry" element={
             <AuthGuard>
               <RoleGuard allowedRole="admin">
                 <LevelManagement />
@@ -230,43 +245,35 @@ const App: React.FC = () => {
           <Route path="/student" element={
             <AuthGuard>
               <RoleGuard allowedRole="student">
-                <MembershipGuard>
-                  <StudentDashboard />
-                </MembershipGuard>
+                <StudentDashboard />
               </RoleGuard>
             </AuthGuard>
           } />
           <Route path="/student/quiz/:id" element={
             <AuthGuard>
               <RoleGuard allowedRole="student">
-                <MembershipGuard>
-                  <QuizRoom />
-                </MembershipGuard>
+                <QuizRoom />
               </RoleGuard>
             </AuthGuard>
           } />
           <Route path="/student/results/:submissionId" element={
             <AuthGuard>
               <RoleGuard allowedRole="student">
-                <MembershipGuard>
-                  <Results />
-                </MembershipGuard>
+                <Results />
               </RoleGuard>
             </AuthGuard>
           } />
           <Route path="/student/review/:submissionId" element={
             <AuthGuard>
               <RoleGuard allowedRole="student">
-                <MembershipGuard>
-                  <AnswerReview />
-                </MembershipGuard>
+                <AnswerReview />
               </RoleGuard>
             </AuthGuard>
           } />
           <Route path="/student/library" element={
             <AuthGuard>
               <RoleGuard allowedRole="student">
-                <MembershipGuard>
+                <MembershipGuard requirePaid>
                   <Library />
                 </MembershipGuard>
               </RoleGuard>

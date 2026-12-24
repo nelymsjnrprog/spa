@@ -115,6 +115,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       } else {
         // No firebase user exists (unauthenticated guest)
+        setProfile(null);
+        setRole(null);
         setLoading(false);
       }
     });
@@ -144,8 +146,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const effectiveLoading = loading;
 
   const logout = async () => {
-    localStorage.removeItem('smartprep_sid');
     await auth.signOut();
+    localStorage.removeItem('smartprep_sid');
+    setUser(null);
+    setProfile(null);
+    setRole(null);
   };
 
   return (

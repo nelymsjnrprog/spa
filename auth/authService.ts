@@ -1,5 +1,4 @@
 import { auth, db } from "../core/firebase";
-import { membershipService } from "../services/membershipService";
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -69,7 +68,7 @@ export const authService = {
   /**
    * Sign up a new user
    */
-  async signup(email: string, pass: string, name: string, institution: string, phoneNumber: string, level: string, program: string, selectedRole: UserRole = "student", paymentReference?: string, paymentAmount?: number) {
+  async signup(email: string, pass: string, name: string, institution: string, phoneNumber: string, level: string, program: string, selectedRole: UserRole = "student") {
     if (!navigator.onLine) {
       throw new Error('No internet connection. Please check your network and try again.');
     }
@@ -99,29 +98,12 @@ export const authService = {
         program: program,
         role: finalRole,
         isBlocked: false,
-        membershipStatus: paymentReference ? 'active' : 'pending',
+        membershipStatus: 'pending',
         currentSessionId: sessionId,
         createdAt: Date.now(),
       };
 
       await setDoc(doc(db, "users", user.uid), userProfile);
-
-      if (paymentReference) {
-        try {
-          await membershipService.recordPayment({
-            email: email.toLowerCase(),
-            formLevel: level,
-            amount: paymentAmount || 0,
-            status: 'success',
-            reference: paymentReference,
-            userId: user.uid,
-            isRenewal: false,
-          });
-        } catch (payErr: any) {
-          console.error("CRITICAL: Payment record creation failed after successful Paystack transaction:", payErr);
-          // Optional: You could log this to a special 'failed_payments' collection or similar
-        }
-      }
 
       return user;
     } catch (error: any) {
@@ -164,15 +146,6 @@ export const authService = {
       localStorage.setItem('smartprep_sid', sessionId);
 
       if (!docSnap.exists()) {
-        // Block new student account creation if Level 100 enrollment is closed
-        if (finalRole === 'student') {
-          const settings = await membershipService.getMembershipSettings();
-          const levelSettings = membershipService.getFormLevelSettings(settings, '100');
-          if (!levelSettings.paymentRequired) {
-            throw new Error("Enrollment is currently closed. Please contact your institution.");
-          }
-        }
-
         const userProfile: UserProfile = {
           uid: user.uid,
           displayName: user.displayName || "Unknown User",

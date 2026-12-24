@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { Navbar, Container, Card, Modal } from '../ui/Layout';
 import { quizService } from '../services/quizService';
 import { Quiz } from '../core/types';
@@ -14,7 +14,10 @@ const QuizManagement: React.FC = () => {
 
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [filteredQuizzes, setFilteredQuizzes] = useState<Quiz[]>([]);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const createRequested = searchParams.get('create') === '1';
   const [showModal, setShowModal] = useState(false);
+  const [showLevelPicker, setShowLevelPicker] = useState(false);
   const [editingQuiz, setEditingQuiz] = useState<Quiz | null>(null);
   const [loading, setLoading] = useState(true);
   const [institutions, setInstitutions] = useState<Institution[]>([]);
@@ -112,7 +115,7 @@ const QuizManagement: React.FC = () => {
         setDefaultMarkPerQuestion(draft.defaultMarkPerQuestion || 1);
 
         // Restore modal state if it was open
-        if (draft.isModalOpen) {
+        if (draft.isModalOpen && !createRequested) {
           setShowModal(true);
           if (draft.editingQuizId) {
             localStorage.setItem('vsefa_recovery_quiz_id', draft.editingQuizId);
@@ -127,6 +130,17 @@ const QuizManagement: React.FC = () => {
       unsubscribeInstitutions();
     };
   }, []);
+
+  useEffect(() => {
+    if (!createRequested) return;
+    setShowModal(false);
+    setShowLevelPicker(true);
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete('create');
+      return next;
+    }, { replace: true });
+  }, [createRequested, searchParams, setSearchParams]);
 
   // Filtering Logic
   useEffect(() => {
@@ -188,7 +202,13 @@ const QuizManagement: React.FC = () => {
 
   const handleOpenCreate = () => {
     setEditingQuiz(null);
+    setShowLevelPicker(true);
+  };
+
+  const handleSelectQuizLevel = (selectedLevel: string) => {
     resetForm();
+    setLevel(selectedLevel);
+    setShowLevelPicker(false);
     setShowModal(true);
   };
 
@@ -552,6 +572,40 @@ const QuizManagement: React.FC = () => {
                 <p className="text-black font-bold uppercase tracking-widest">No Examinations Found</p>
               </div>
             )}
+          </div>
+        )}
+
+        {showLevelPicker && (
+          <div className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-900/60 p-0 backdrop-blur-sm animate-in fade-in sm:items-center sm:p-4">
+            <Card className="w-full max-w-xl rounded-t-3xl rounded-b-none border-none p-6 shadow-2xl animate-in slide-in-from-bottom-4 sm:rounded-3xl sm:p-10">
+              <div className="mb-6 flex items-start justify-between gap-4">
+                <div>
+                  <p className="mb-2 text-[10px] font-black uppercase tracking-[0.2em] text-primary-600">Create an exam</p>
+                  <h2 className="text-2xl font-black tracking-tight text-slate-900">Choose an academic level</h2>
+                  <p className="mt-2 text-sm font-medium text-slate-500">Select who this quiz is for before configuring its questions.</p>
+                </div>
+                <button
+                  onClick={() => setShowLevelPicker(false)}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500 hover:bg-slate-200"
+                  aria-label="Close level selection"
+                >
+                  <i className="fas fa-times"></i>
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                {['100', '200', '300', 'Candidate'].map((quizLevel) => (
+                  <button
+                    key={quizLevel}
+                    onClick={() => handleSelectQuizLevel(quizLevel)}
+                    className="rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-primary-500 hover:bg-primary-50 active:scale-[0.98]"
+                  >
+                    <i className={`fas ${quizLevel === 'Candidate' ? 'fa-user-graduate' : 'fa-layer-group'} mb-3 text-xl text-primary-600`}></i>
+                    <span className="block font-black text-slate-900">{quizLevel === 'Candidate' ? quizLevel : `Level ${quizLevel}`}</span>
+                    <span className="mt-1 block text-xs font-medium text-slate-500">Configure and publish a quiz</span>
+                  </button>
+                ))}
+              </div>
+            </Card>
           </div>
         )}
 

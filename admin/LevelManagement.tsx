@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { Link, useParams, Navigate, useNavigate } from 'react-router-dom';
 import { Navbar, Container, Card, Modal } from '../ui/Layout';
 import { quizService } from '../services/quizService';
@@ -11,10 +11,25 @@ import { useAuth } from '../auth/AuthProvider';
 import { institutionService, Institution } from '../services/institutionService';
 import { generateStudentInfoPDF } from '../utils/pdfGenerator';
 
-const LevelManagement: React.FC = () => {
-    const { level: levelParam, institutionName } = useParams<{ level?: string, institutionName?: string }>();
+interface LevelManagementProps {
+   embedded?: boolean;
+   institutionName?: string;
+   level?: string;
+   onLevelChange?: (level?: string) => void;
+}
+
+const LevelManagement: React.FC<LevelManagementProps> = ({
+   embedded = false,
+   institutionName: embeddedInstitutionName,
+   level: embeddedLevel,
+   onLevelChange
+}) => {
+    const routeParams = useParams<{ level?: string, institutionName?: string, view?: string }>();
+    const institutionName = embedded ? embeddedInstitutionName : routeParams.institutionName;
+    const levelParam = embedded ? embeddedLevel : routeParams.level;
     const navigate = useNavigate();
     const [selectedLevel, setSelectedLevel] = useState<string>(levelParam || ''); // Default to empty to trigger selection view if no levelParam
+    const PageWrapper = embedded ? React.Fragment : Container;
    const level = selectedLevel; // Alias for compatibility with existing logic
    const { profile } = useAuth();
    const [quizzes, setQuizzes] = useState<Quiz[]>([]);
@@ -23,6 +38,12 @@ const LevelManagement: React.FC = () => {
    const [institutions, setInstitutions] = useState<Institution[]>([]);
    const [loading, setLoading] = useState(true);
    const [searchQuery, setSearchQuery] = useState('');
+   const [programFilter, setProgramFilter] = useState<string>('all');
+   const [draftProgramFilter, setDraftProgramFilter] = useState<string>('all');
+   const [isRegistryFilterOpen, setIsRegistryFilterOpen] = useState(false);
+   const [embeddedView, setEmbeddedView] = useState<'modules' | 'registry'>('modules');
+   const registryFilterRef = useRef<HTMLDivElement>(null);
+   const promoteAllInProgressRef = useRef(false);
    const [promotingAll, setPromotingAll] = useState(false);
    
    // Quiz Modal State
@@ -153,6 +174,26 @@ const LevelManagement: React.FC = () => {
       };
    }, [level, institutionName]);
 
+   useEffect(() => {
+      if (!isRegistryFilterOpen) return;
+
+      const handlePointerDown = (event: PointerEvent) => {
+         if (event.target instanceof Node && !registryFilterRef.current?.contains(event.target)) {
+            setIsRegistryFilterOpen(false);
+         }
+      };
+      const handleKeyDown = (event: KeyboardEvent) => {
+         if (event.key === 'Escape') setIsRegistryFilterOpen(false);
+      };
+
+      document.addEventListener('pointerdown', handlePointerDown);
+      document.addEventListener('keydown', handleKeyDown);
+      return () => {
+         document.removeEventListener('pointerdown', handlePointerDown);
+         document.removeEventListener('keydown', handleKeyDown);
+      };
+   }, [isRegistryFilterOpen]);
+
    // Only redirect for old /admin/level/:level routes with invalid levels
    if (!institutionName && (!level || !['100', '200', '300', 'Candidate'].includes(level))) {
       return <Navigate to="/admin" replace />;
@@ -160,20 +201,22 @@ const LevelManagement: React.FC = () => {
 
    if (!canManage) {
       return (
-         <div className="min-h-screen bg-slate-50">
-            <Navbar />
-            <Container>
+         <div className={embedded ? '' : 'min-h-screen bg-slate-50'}>
+            {!embedded && <Navbar />}
+            <PageWrapper>
                <div className="flex flex-col items-center justify-center py-32">
                   
                    <h1 className="text-2xl font-bold text-black mb-2">
                       {institutionName ? decodeURIComponent(institutionName) : (level ? `Level ${level}` : 'Access')} — Access Denied
                    </h1>
                    <p className="text-black">You don't have permission to manage this {institutionName ? 'institution' : 'level'}.</p>
-                  <Link to="/admin" className="mt-6 text-primary-600 font-bold hover:underline">
-                     Back to Dashboard
-                  </Link>
+                  {!embedded && (
+                     <Link to="/admin" className="mt-6 text-primary-600 font-bold hover:underline">
+                        Back to Dashboard
+                     </Link>
+                  )}
                </div>
-            </Container>
+            </PageWrapper>
          </div>
       );
    }
@@ -276,7 +319,7 @@ const LevelManagement: React.FC = () => {
    };
 
     const handlePromoteAll = async () => {
-       if (!isSuperAdmin || promotingAll || level === 'Candidate') return;
+       if (!isSuperAdmin || promotingAll || promoteAllInProgressRef.current || level === 'Candidate' || students.length === 0) return;
        
        let nextLevel = '';
        if (level === '300') {
@@ -285,18 +328,22 @@ const LevelManagement: React.FC = () => {
           nextLevel = (parseInt(level) + 100).toString();
        }
 
+       const currentLevelLabel = level === 'Candidate' ? 'Candidate' : `Level ${level}`;
        const nextLevelLabel = nextLevel === 'Candidate' ? 'Candidate' : `Level ${nextLevel}`;
+       const studentsToPromote = [...students];
        
        setConfirmModal({
           title: "Bulk Promotion",
-          message: `CRITICAL ACTION: Are you sure you want to promote ALL ${students.length} students to ${nextLevelLabel}? They will ALL be marked as UNPAID for the new level and will need to purchase access.`,
+          message: `Promote all ${studentsToPromote.length} students from ${currentLevelLabel} to ${nextLevelLabel}? All promoted students will be marked unpaid and need to purchase access for the new level.`,
           variant: 'danger',
-          confirmText: `Promote ${students.length} Students`,
+          confirmText: `Promote ${studentsToPromote.length} Students`,
           onConfirm: async () => {
+             if (promoteAllInProgressRef.current) return;
+             promoteAllInProgressRef.current = true;
              setConfirmModal(null);
              setPromotingAll(true);
              try {
-                const results = await Promise.all(students.map(u => 
+                const results = await Promise.all(studentsToPromote.map(u =>
                    userService.updateUserProfile(u.uid, { 
                       level: nextLevel,
                       membershipStatus: 'pending',
@@ -308,6 +355,7 @@ const LevelManagement: React.FC = () => {
                 console.error(err);
                 alert("Promotion failed for one or more students.");
              } finally {
+                promoteAllInProgressRef.current = false;
                 setPromotingAll(false);
              }
           }
@@ -555,379 +603,464 @@ const LevelManagement: React.FC = () => {
 
 
 
-    const [programFilter, setProgramFilter] = useState<string>('all');
-
     const displayStudents = useMemo(() => {
         let results = students.filter(s => {
-            const search = searchQuery.toLowerCase();
+            const search = searchQuery.trim().toLowerCase();
             return (
                 (s.displayName || "").toLowerCase().includes(search) ||
                 (s.email || "").toLowerCase().includes(search)
             );
         });
 
-        // Apply Program Filter
         if (programFilter !== 'all') {
-            results = results.filter(s => s.program === programFilter);
+            results = results.filter(s => (
+                programFilter === 'Unassigned'
+                    ? !s.program?.trim()
+                    : s.program?.trim() === programFilter
+            ));
         }
 
         return results;
     }, [students, searchQuery, programFilter]);
 
+    const allPrograms = useMemo(() => {
+        const programs = new Set<string>();
+        students.forEach(student => {
+            const program = student.program?.trim();
+            if (program) programs.add(program);
+            else programs.add('Unassigned');
+        });
+        return Array.from(programs).sort((a, b) => a.localeCompare(b));
+    }, [students]);
+
+    const studentGroups = useMemo(() => {
+        const groups = new Map<string, UserProfile[]>();
+        displayStudents.forEach(student => {
+            const program = student.program?.trim() || 'Unassigned';
+            const group = groups.get(program) || [];
+            group.push(student);
+            groups.set(program, group);
+        });
+        return Array.from(groups.entries()).sort(([a], [b]) => {
+            if (a === 'Unassigned') return 1;
+            if (b === 'Unassigned') return -1;
+            return a.localeCompare(b);
+        });
+    }, [displayStudents]);
+
+    const isRegistryView = embedded
+        ? embeddedView === 'registry'
+        : routeParams.view === 'registry';
+    const levelRoute = institutionName
+        ? `/admin/institution/${encodeURIComponent(decodeURIComponent(institutionName))}/level/${level}`
+        : `/admin/level/${level}`;
+
+    const openRegistry = () => {
+        setSearchQuery('');
+        setProgramFilter('all');
+        setDraftProgramFilter('all');
+        if (embedded) {
+            setEmbeddedView('registry');
+        } else {
+            navigate(`${levelRoute}/registry`);
+        }
+    };
+
+    const backToModules = () => {
+        setSearchQuery('');
+        setProgramFilter('all');
+        setDraftProgramFilter('all');
+        if (embedded) {
+            setEmbeddedView('modules');
+        } else {
+            navigate(levelRoute);
+        }
+    };
+
+    const applyRegistryFilters = () => {
+        setProgramFilter(draftProgramFilter);
+        setIsRegistryFilterOpen(false);
+    };
+
+    const resetRegistryFilters = () => {
+        setProgramFilter('all');
+        setDraftProgramFilter('all');
+        setSearchQuery('');
+        setIsRegistryFilterOpen(false);
+    };
+
+    const levelOptions = ['100', '200', '300', 'Candidate'];
+    const getLevelStudentCount = (levelOption: string) => students.filter(student => {
+        const studentLevel = (student.level || '100').toLowerCase();
+        const targetLevel = levelOption.toLowerCase();
+        if (targetLevel === 'candidate') return studentLevel === 'candidate' || studentLevel === '400';
+        return studentLevel === targetLevel || studentLevel.includes(targetLevel);
+    }).length;
+    const selectLevel = (levelOption: string) => {
+        if (embedded) {
+            setSelectedLevel(levelOption);
+            onLevelChange?.(levelOption);
+        } else {
+            navigate(`/admin/institution/${institutionName}/level/${levelOption}`);
+        }
+    };
+
     // Step 1: Level Selection View
     if (institutionName && !levelParam) {
         return (
-            <div className="min-h-screen bg-slate-50">
-                <Navbar />
-                <Container>
-                    <div className="mb-12">
-                        <Link to="/admin" className="text-primary-600 text-sm font-bold flex items-center mb-4 hover:translate-x-[-4px] transition-all w-fit">
-                            <i className="fas fa-arrow-left mr-2"></i>
-                            Back to Dashboard
-                        </Link>
-                        <h1 className="text-4xl font-black text-black tracking-tight flex items-center">
-                            <i className="fas fa-university text-primary-500 mr-4"></i>
-                            {decodeURIComponent(institutionName)}
-                        </h1>
-                        <p className="text-black font-medium mt-2">Select a level to manage institution-specific data and modules.</p>
+            <div className={embedded ? '' : 'min-h-screen bg-slate-50'}>
+                {!embedded && <Navbar />}
+                <PageWrapper>
+                    <div className={embedded ? 'mb-6' : 'mb-4'}>
+                        {!embedded && (
+                            <Link to="/admin" className="text-primary-600 text-sm font-bold flex items-center mb-4 hover:translate-x-[-4px] transition-all w-fit">
+                                <i className="fas fa-arrow-left mr-2"></i>
+                                Back to Dashboard
+                            </Link>
+                        )}
+                        {embedded && (
+                            <h1 className="text-xl font-black tracking-tight text-slate-900">
+                                {decodeURIComponent(institutionName)}
+                            </h1>
+                        )}
                     </div>
 
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 lg:gap-8">
-                        {['100', '200', '300', 'Candidate'].map((lvl) => {
-                            const levelCount = students.filter(s => {
-                                const uLevel = (s.level || '100').toLowerCase();
-                                const currentLvl = lvl.toLowerCase();
-                                if (currentLvl === 'candidate') return uLevel === 'candidate' || uLevel === '400';
-                                return uLevel === currentLvl || uLevel.includes(currentLvl);
-                            }).length;
-
-                            return (
-                                <button 
-                                    key={lvl}
-                                    onClick={() => navigate(`/admin/institution/${institutionName}/level/${lvl}`)}
-                                    className="text-left group"
-                                >
-                                    <Card className="p-5 sm:p-7 border-none shadow-xl shadow-slate-200/50 bg-white rounded-[1.5rem] sm:rounded-[2rem] group-hover:bg-slate-900 transition-all duration-500 relative overflow-hidden h-full">
-                                        <div className="absolute top-0 right-0 p-4 sm:p-6 opacity-5 group-hover:opacity-20 transition-opacity">
-                                            <i className="fas fa-layer-group text-3xl sm:text-6xl text-black group-hover:text-white"></i>
-                                        </div>
-                                        
-                                        <div className="relative z-10">
-                                            <p className="text-[7px] sm:text-[9px] font-black text-primary-600 uppercase tracking-[0.2em] mb-2 sm:mb-3 group-hover:text-primary-400">Tier</p>
-                                            <h2 className="text-base sm:text-xl font-black text-black group-hover:text-white mb-0.5 sm:mb-1 tracking-tight">
-                                                {lvl === 'Candidate' ? lvl : `Level ${lvl}`}
-                                            </h2>
-                                            <p className="text-black font-bold text-[8px] sm:text-[10px] uppercase tracking-widest group-hover:text-slate-300">
-                                                {levelCount} Students
-                                            </p>
-                                            
-                                            <div className="mt-4 sm:mt-8 flex items-center text-primary-600 font-black text-[7px] sm:text-[9px] uppercase tracking-widest group-hover:text-white">
+                    <div className="overflow-x-auto rounded-md border border-slate-300 bg-white">
+                        <table className="w-full min-w-[520px] border-collapse text-left text-sm">
+                            <thead>
+                                <tr className="bg-slate-100 text-slate-700">
+                                    {['#', 'Academic level', 'Students', 'Action'].map(heading => (
+                                        <th key={heading} scope="col" className="border border-slate-300 px-3 py-2.5 text-[10px] font-black uppercase tracking-wide">
+                                            {heading}
+                                        </th>
+                                    ))}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {levelOptions.map((lvl, index) => (
+                                    <tr key={lvl} className="odd:bg-white even:bg-slate-50 hover:bg-sky-50">
+                                        <td className="w-12 border border-slate-200 px-3 py-2.5 text-right tabular-nums text-slate-500">{index + 1}</td>
+                                        <td className="border border-slate-200 px-3 py-2.5 font-semibold text-slate-900">
+                                            {lvl === 'Candidate' ? lvl : `Level ${lvl}`}
+                                        </td>
+                                        <td className="border border-slate-200 px-3 py-2.5 tabular-nums text-slate-700">{getLevelStudentCount(lvl)}</td>
+                                        <td className="border border-slate-200 px-3 py-2.5">
+                                            <button type="button" onClick={() => selectLevel(lvl)} className="font-semibold text-primary-700 hover:underline">
                                                 Manage
-                                                <i className="fas fa-chevron-right ml-1 sm:ml-1.5 group-hover:translate-x-1 transition-transform"></i>
-                                            </div>
-                                        </div>
-                                    </Card>
-                                </button>
-                            );
-                        })}
+                                            </button>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
                     </div>
-                </Container>
+                </PageWrapper>
             </div>
         );
     }
 
-   return (
-      <div className="min-h-screen bg-slate-50">
-         <Navbar />
-         <Container>             <div className="mb-12 flex flex-col md:flex-row md:items-end justify-between gap-6">
-                <div>
-                   {institutionName ? (
-                      <Link to={`/admin/institution/${institutionName}`} className="text-primary-600 text-sm font-bold flex items-center mb-4 hover:translate-x-[-4px] transition-all w-fit">
-                          <i className="fas fa-arrow-left mr-2 text-[10px]"></i>
-                          Back to Level Selection
-                      </Link>
-                   ) : (
-                      <Link to="/admin" className="text-primary-600 text-sm font-bold flex items-center mb-4 hover:translate-x-[-4px] transition-all w-fit">
-                          <i className="fas fa-arrow-left mr-2 text-[10px]"></i>
-                          Back to Dashboard
-                      </Link>
-                   )}
+   if (isRegistryView) {
+      const registryColumnCount = isSuperAdmin ? 8 : 7;
+      return (
+         <div className={embedded ? '' : 'min-h-screen bg-slate-50'}>
+            {!embedded && <Navbar />}
+            <PageWrapper>
+               <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                  <div>
+                  <button
+                     type="button"
+                     onClick={backToModules}
+                     className="mb-3 flex w-fit items-center text-sm font-bold text-primary-700 hover:underline"
+                  >
+                     <i className="fas fa-arrow-left mr-2" aria-hidden="true"></i>
+                     Back to modules
+                  </button>
+                  <h1 className="text-xl font-black tracking-tight text-slate-900">Student Registry</h1>
+                  <p className="mt-1 text-sm text-slate-600">
+                     {institutionName ? `${decodeURIComponent(institutionName)} · ` : ''}{level === 'Candidate' ? 'Candidate' : `Level ${level}`}
+                  </p>
+                  </div>
+                  {isSuperAdmin && level !== 'Candidate' && students.length > 0 && (
+                     <button
+                        type="button"
+                        onClick={handlePromoteAll}
+                        disabled={promotingAll}
+                        className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-primary-600 px-4 py-2.5 text-xs font-black uppercase tracking-wide text-white shadow-sm transition hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-60"
+                     >
+                        <i className={`fas ${promotingAll ? 'fa-spinner fa-spin' : 'fa-arrow-up'}`} aria-hidden="true"></i>
+                        {promotingAll ? 'Processing promotion...' : 'Promote all students'}
+                     </button>
+                  )}
+               </div>
 
-                   <div className="flex items-center gap-4">
-                      <div>
-                         <h1 className="text-3xl sm:text-4xl font-black text-black tracking-tight leading-none">
-                            {level === 'Candidate' ? 'Candidate' : `Level ${level}`}
-                         </h1>
-                         {institutionName && (
-                            <p className="text-black font-bold text-xs uppercase tracking-widest mt-2 flex items-center">
-                               <i className="fas fa-university text-primary-500 mr-2"></i>
-                               {decodeURIComponent(institutionName)}
-                            </p>
-                         )}
-                      </div>
-                   </div>
-                </div>
+               <div ref={registryFilterRef} className="relative mb-3 w-full sm:max-w-xl">
+                  <div className="flex items-center rounded-xl border border-slate-300 bg-white shadow-sm transition focus-within:ring-2 focus-within:ring-primary-500">
+                     <i className="fas fa-search ml-4 text-xs text-slate-400" aria-hidden="true"></i>
+                     <input
+                        type="search"
+                        value={searchQuery}
+                        onChange={event => setSearchQuery(event.target.value)}
+                        placeholder="Search student name or email"
+                        aria-label="Search students by name or email"
+                        className="min-w-0 flex-1 border-0 bg-transparent px-3 py-3 text-sm outline-none focus:ring-0"
+                     />
+                     <button
+                        type="button"
+                        onClick={() => {
+                           setDraftProgramFilter(programFilter);
+                           setIsRegistryFilterOpen(open => !open);
+                        }}
+                        aria-label={`Program filters${programFilter !== 'all' ? ', active' : ''}`}
+                        aria-expanded={isRegistryFilterOpen}
+                        className={`relative mr-1.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                           isRegistryFilterOpen ? 'bg-primary-50 text-primary-700' : 'text-slate-500 hover:bg-slate-100'
+                        }`}
+                     >
+                        <i className="fas fa-filter text-sm" aria-hidden="true"></i>
+                        {programFilter !== 'all' && (
+                           <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-primary-600" aria-hidden="true"></span>
+                        )}
+                     </button>
+                  </div>
 
-                <div className="flex flex-wrap gap-3">
-                   <button 
-                      onClick={() => document.getElementById('exams')?.scrollIntoView({ behavior: 'smooth' })}
-                      className="px-5 py-3 rounded-xl bg-white border border-slate-200 text-[10px] font-black uppercase tracking-widest text-black hover:bg-slate-50 transition-all"
-                   >
-                      Exams
-                   </button>
-                   <button 
-                      onClick={() => document.getElementById('registry')?.scrollIntoView({ behavior: 'smooth' })}
-                      className="px-5 py-3 rounded-xl bg-white border border-slate-200 text-[10px] font-black uppercase tracking-widest text-black hover:bg-slate-50 transition-all"
-                   >
-                      Registry
-                   </button>
-                   
-                   {isSuperAdmin && level !== 'Candidate' && students.length > 0 && (
-                      <button
-                         onClick={handlePromoteAll}
-                         disabled={promotingAll}
-                         className="bg-primary-600 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-primary-700 transition-all shadow-lg shadow-primary-100 disabled:opacity-50"
-                      >
-                         {promotingAll ? 'Processing...' : `Promote All Students`}
-                      </button>
-                   )}
-                </div>
-             </div>
-
-
-            <div className="space-y-24">
-               {/* Exams Section */}
-               <section id="exams" className="animate-in fade-in slide-in-from-bottom-4 scroll-mt-10">
-                     <div className="flex items-center justify-between mb-8">
-                        <div>
-
-                           <p className="text-xs text-black font-bold uppercase tracking-widest mt-1 tracking-widest">{level === 'Candidate' ? 'Candidate' : `Level ${level}`} Modules</p>
-                        </div>
-                        {canWrite && (
-                           <button 
-                              onClick={handleOpenCreate}
-                              className="bg-slate-900 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-primary-600 transition-all shadow-lg"
+                  {isRegistryFilterOpen && (
+                     <div className="absolute left-0 right-0 z-30 mt-2 rounded-xl border border-slate-200 bg-white p-4 shadow-xl animate-in fade-in slide-in-from-top-2 duration-150 sm:left-auto sm:right-0 sm:w-80">
+                        <label className="block text-xs font-semibold text-slate-600">
+                           Program
+                           <select
+                              value={draftProgramFilter}
+                              onChange={event => setDraftProgramFilter(event.target.value)}
+                              className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-800 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
                            >
-                              New Exam
+                              <option value="all">All programs</option>
+                              {allPrograms.map(program => (
+                                 <option key={program} value={program}>{program}</option>
+                              ))}
+                           </select>
+                        </label>
+                        <div className="mt-4 flex flex-col-reverse gap-2 border-t border-slate-100 pt-3 sm:flex-row sm:justify-between">
+                           <button
+                              type="button"
+                              onClick={resetRegistryFilters}
+                              className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+                           >
+                              Reset filters
                            </button>
-                        )}
-                     </div>
-                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                        {loading ? (
-                           <div className="col-span-full p-20 text-center text-black animate-pulse font-bold uppercase tracking-widest text-xs">Accessing encrypted modules...</div>
-                        ) : levelQuizzes.length === 0 ? (
-                           <div className="col-span-full p-20 text-center text-black text-sm font-bold uppercase tracking-widest border-2 border-dashed border-slate-100 rounded-[2rem]">No active modules for Level {level}.</div>
-                        ) : (
-                           levelQuizzes.map(quiz => (
-                              <Card key={quiz.id} className="p-5 border-none shadow-lg shadow-slate-200/40 hover:translate-y-[-2px] transition-all group bg-white rounded-xl max-w-sm mx-auto w-full flex flex-col">
-                                 {/* Top Row: Actions */}
-                                 <div className="flex items-center justify-between mb-4">
-                                    <div className="flex items-center gap-2">
-                                       <div className="w-8 h-8 rounded-lg bg-primary-50 text-primary-600 flex items-center justify-center">
-                                          <i className="fas fa-scroll text-sm"></i>
-                                       </div>
-                                       {quiz.published ? (
-                                          <div className="bg-emerald-50 text-emerald-600 px-2 py-0.5 rounded-md text-[8px] font-black uppercase tracking-widest">Live</div>
-                                       ) : (
-                                          <div className="bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md text-[8px] font-black uppercase tracking-widest">Draft</div>
-                                       )}
-                                    </div>
-                                    <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                                       <button onClick={() => handleOpenEdit(quiz)} className="p-1.5 text-slate-400 hover:text-primary-600 transition-colors">
-                                          <i className="fas fa-edit text-xs"></i>
-                                       </button>
-                                       <button 
-                                          onClick={() => handleDeleteQuiz(quiz.id, quiz.title)} 
-                                          className="p-1.5 text-slate-300 hover:text-red-500 transition-colors"
-                                          title="Delete"
-                                       >
-                                          <i className="fas fa-trash-alt text-xs"></i>
-                                       </button>
-                                    </div>
-                                 </div>
-
-                                 {/* Title Block */}
-                                 <div className="mb-4">
-                                    <h3 className="text-lg font-black text-black leading-tight mb-0.5">{quiz.title}</h3>
-                                    <p className="text-[9px] font-black text-primary-600 uppercase tracking-widest leading-none">
-                                       {quiz.subjectTitle || "ANSWER ALL QUESTIONS"}
-                                    </p>
-                                 </div>
-
-                                 {/* Meta Info Row */}
-                                 <div className="flex flex-wrap gap-2 mb-4">
-                                    <span className="flex items-center text-[9px] font-black bg-slate-50 px-2 py-1 rounded-md text-black">
-                                       <i className="far fa-clock mr-1 text-primary-500"></i> {quiz.timeLimit}M
-                                    </span>
-                                    <span className="flex items-center text-[9px] font-black bg-slate-50 px-2 py-1 rounded-md text-black">
-                                       <i className="fas fa-list-ul mr-1 text-primary-500"></i> {quiz.totalQuestions} QS
-                                    </span>
-                                    {(quiz.shuffleQuestions || quiz.shuffleOptions) && (
-                                       <span className="flex items-center text-[9px] font-black bg-amber-50 px-2 py-1 rounded-md text-amber-700">
-                                          <i className="fas fa-random mr-1"></i> SHUFFLE
-                                       </span>
-                                    )}
-                                 </div>
-
-                                 {/* Action Buttons Grid */}
-                                 <div className="mt-auto grid grid-cols-2 gap-2">
-                                    <Link to={`/admin/questions/${quiz.id}`} className="py-2.5 bg-slate-900 text-white rounded-lg text-[9px] font-black uppercase tracking-widest text-center hover:bg-primary-600 transition-all">
-                                       Questions
-                                    </Link>
-                                    <Link to={`/admin/reports?quizId=${quiz.id}`} className="py-2.5 bg-slate-100 text-black rounded-lg text-[9px] font-black uppercase tracking-widest text-center hover:bg-slate-200 transition-all">
-                                       Analysis
-                                    </Link>
-                                    <Link to={`/admin/live-monitor/${quiz.id}`} className="py-2.5 bg-emerald-50 text-emerald-700 rounded-lg text-[9px] font-black uppercase tracking-widest text-center hover:bg-emerald-600 hover:text-white transition-all">
-                                       Monitor
-                                    </Link>
-                                    <button 
-                                       onClick={() => togglePublish(quiz)}
-                                       className={`py-2.5 rounded-lg text-[9px] font-black uppercase tracking-widest text-center transition-all ${quiz.published ? 'bg-red-50 text-red-600 border border-red-100' : 'bg-primary-600 text-white'}`}
-                                    >
-                                       {quiz.published ? 'Stop' : 'Publish'}
-                                    </button>
-                                 </div>
-                              </Card>
-                           ))
-                        )}
-                     </div>
-                   </section>
-
-
-                {/* Student Registry Section */}
-                <section id="registry" className="animate-in fade-in slide-in-from-bottom-4 scroll-mt-10">
-                     <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6 mb-8">
-                        <div>
-                            <p className="text-xs text-black font-bold uppercase tracking-widest mt-1">Level {level} Academic Oversight</p>
-                             <div className="flex flex-wrap gap-4 mt-4">
-                                <div className="flex gap-2 p-1 bg-slate-100 rounded-xl w-fit">
-                                    {[
-                                        { id: 'all', label: 'All Programs' },
-                                        { id: 'RCN', label: 'RCN' },
-                                        { id: 'RGN', label: 'RGN' },
-                                        { id: 'RMN', label: 'RMN' },
-                                        { id: 'RPHN', label: 'RPHN' }
-                                    ].map(filter => (
-                                        <button
-                                            key={filter.id}
-                                            onClick={() => setProgramFilter(filter.id)}
-                                            className={`px-4 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all ${programFilter === filter.id ? 'bg-slate-900 text-white shadow-sm' : 'text-black hover:text-black'}`}
-                                        >
-                                            {filter.label}
-                                        </button>
-                                    ))}
-                                </div>
-                             </div>
-
-                         </div>
-
-                        {/* Search Bar */}
-                        <div className="relative w-full sm:w-80">
-                           <input 
-                              type="text"
-                              placeholder="Search candidate..."
-                              value={searchQuery}
-                              onChange={(e) => setSearchQuery(e.target.value)}
-                              className="w-full px-6 py-4 rounded-2xl bg-white border border-slate-200 text-sm font-medium focus:ring-4 focus:ring-primary-50 outline-none shadow-sm transition-all"
-                           />
+                           <button
+                              type="button"
+                              onClick={applyRegistryFilters}
+                              className="rounded-lg bg-primary-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-primary-700"
+                           >
+                              Apply filter
+                           </button>
                         </div>
                      </div>
+                  )}
+               </div>
 
-                     <Card className="overflow-hidden border-none shadow-2xl shadow-slate-200/50 bg-white rounded-[2rem]">
-                        <div className="overflow-x-auto">
-                           <table className="w-full text-left">
-                              <thead className="bg-slate-50/50 text-[10px] font-black text-black uppercase tracking-widest border-b border-slate-100">
-                                 <tr>
-                                    <th className="px-8 py-5">Identity</th>
-                                    <th className="px-8 py-5">Joined</th>
-                                    {isSuperAdmin && <th className="px-8 py-5 text-right">Actions</th>}
-                                 </tr>
-                              </thead>                              <tbody className="divide-y divide-slate-50">
-                                 {displayStudents.length === 0 ? (
-                                    <tr><td colSpan={4} className="p-20 text-center text-slate-300 font-bold uppercase tracking-widest">No matching records found</td></tr>
-                                 ) : (
-                                    displayStudents
-                                       .sort((a, b) => (a.displayName || "").localeCompare(b.displayName || ""))
-                                       .map(u => (
-                                          <tr key={u.uid} className={`transition-colors group ${u.isBlocked ? 'bg-red-50/30' : 'hover:bg-slate-50/50'}`}>
-                                             <td className="px-8 py-6">
-                                                <div className="flex items-center">
-                                                   <div className={`w-12 h-12 rounded-2xl flex items-center justify-center font-black mr-4 shadow-sm transition-all ${u.isBlocked ? 'bg-red-100 text-red-600' : 'bg-primary-50 text-primary-600 group-hover:bg-slate-900 group-hover:text-white'}`}>
-                                                      {(u.displayName || "U").charAt(0)}
-                                                   </div>
-                                                   <div>
-                                                      <div className="flex items-center space-x-2">
-                                                         <p className={`font-black tracking-tight ${u.isBlocked ? 'text-red-900' : 'text-black'}`}>{u.displayName || "Unnamed User"}</p>
-                                                         {u.isBlocked && <span className="text-[8px] font-black bg-red-600 text-white px-2 py-0.5 rounded-full uppercase tracking-tighter">Blocked</span>}
-                                                         <span className={`text-[8px] font-black px-2 py-0.5 rounded-full uppercase tracking-tighter ${u.membershipStatus === 'active' || u.paid ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
-                                                            {u.membershipStatus === 'active' || u.paid ? 'Paid' : 'Unpaid'}
-                                                         </span>
-                                                      </div>
-                                                      <p className="text-[11px] text-black font-bold uppercase tracking-tight">{u.email}</p>
-                                                   </div>
-                                                </div>
-                                             </td>
+               <div className="mb-2 flex items-center justify-between text-xs text-slate-500">
+                  <span>Student records</span>
+                  <span>{displayStudents.length} of {students.length}</span>
+               </div>
 
-                                             <td className="px-8 py-6 text-xs font-bold text-black uppercase tracking-widest">
-                                                {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : 'Legacy'}
+               <Card className="overflow-hidden border border-slate-300 shadow-sm">
+                  <div className="max-h-[70vh] overflow-auto">
+                     <table className="w-full min-w-[1100px] border-collapse text-left text-xs">
+                        <thead>
+                           <tr className="bg-slate-100 text-slate-700">
+                              {['#', 'Student', 'Email', 'Phone', 'Joined', 'Payment', 'Account status', ...(isSuperAdmin ? ['Actions'] : [])].map(heading => (
+                                 <th key={heading} scope="col" className="sticky top-0 z-10 border border-slate-300 bg-slate-100 px-3 py-3 text-[10px] font-black uppercase tracking-wide">
+                                    {heading}
+                                 </th>
+                              ))}
+                           </tr>
+                        </thead>
+                        <tbody>
+                           {loading ? (
+                              <tr>
+                                 <td colSpan={registryColumnCount} className="border border-slate-200 px-4 py-10 text-center text-slate-500">Loading student records...</td>
+                              </tr>
+                           ) : displayStudents.length === 0 ? (
+                              <tr>
+                                 <td colSpan={registryColumnCount} className="border border-slate-200 px-4 py-10 text-center text-slate-500">
+                                    {students.length === 0 ? 'No students found for this institution and level.' : 'No students match your search or filter.'}
+                                 </td>
+                              </tr>
+                           ) : (
+                              studentGroups.map(([program, programStudents]) => (
+                                 <React.Fragment key={program}>
+                                    <tr>
+                                       <th colSpan={registryColumnCount} className="border border-slate-300 bg-slate-100 px-3 py-2 text-left text-[10px] font-black uppercase tracking-wide text-slate-700">
+                                          {program} <span className="ml-1 font-semibold text-slate-500">({programStudents.length})</span>
+                                       </th>
+                                    </tr>
+                                    {[...programStudents]
+                                       .sort((a, b) => (a.displayName || '').localeCompare(b.displayName || ''))
+                                       .map((student, index) => (
+                                          <tr key={student.uid} className={`odd:bg-white even:bg-slate-50 hover:bg-sky-50 ${student.isBlocked ? 'text-red-900' : 'text-slate-800'}`}>
+                                             <td className="w-12 border border-slate-200 px-3 py-2.5 text-right tabular-nums text-slate-500">{index + 1}</td>
+                                             <td className="border border-slate-200 px-3 py-2.5 font-semibold">{student.displayName || 'Unnamed User'}</td>
+                                             <td className="border border-slate-200 px-3 py-2.5">{student.email || '—'}</td>
+                                             <td className="border border-slate-200 px-3 py-2.5">{student.phoneNumber || '—'}</td>
+                                             <td className="whitespace-nowrap border border-slate-200 px-3 py-2.5">{student.createdAt ? new Date(student.createdAt).toLocaleDateString() : 'Legacy'}</td>
+                                             <td className="border border-slate-200 px-3 py-2.5">
+                                                <span className={`font-semibold ${student.membershipStatus === 'active' || student.paid ? 'text-emerald-700' : 'text-amber-700'}`}>
+                                                   {student.membershipStatus === 'active' || student.paid ? 'Paid' : 'Unpaid'}
+                                                </span>
                                              </td>
-                                                   {isSuperAdmin && (
-                                                <td className="px-8 py-6 text-right">
-                                                   <div className="flex flex-wrap justify-end gap-3 sm:gap-4">
-                                                      <button
-                                                         onClick={() => handleViewStudentInfo(u)}
-                                                         className="text-[10px] font-black uppercase tracking-widest text-indigo-600 hover:text-indigo-800 transition-colors"
-                                                      >
-                                                         View Info
+                                             <td className="border border-slate-200 px-3 py-2.5">{student.isBlocked ? 'Blocked' : 'Active'}</td>
+                                             {isSuperAdmin && (
+                                                <td className="border border-slate-200 px-3 py-2.5">
+                                                   <div className="flex items-center gap-1.5">
+                                                      <button type="button" onClick={() => handleViewStudentInfo(student)} className="whitespace-nowrap rounded-md border border-slate-300 px-2 py-1.5 font-semibold text-slate-700 hover:bg-slate-100">
+                                                         View info
                                                       </button>
                                                       <button
-                                                         onClick={() => handlePromoteStudent(u)}
-                                                         disabled={u.level === 'Candidate'}
-                                                         className={`text-[10px] font-black uppercase tracking-widest transition-all ${u.level !== 'Candidate' ? 'text-primary-600 hover:text-primary-800' : 'text-slate-300 cursor-not-allowed'}`}
+                                                         type="button"
+                                                         onClick={() => handlePromoteStudent(student)}
+                                                         disabled={student.level === 'Candidate'}
+                                                         className="whitespace-nowrap rounded-md border border-primary-200 px-2 py-1.5 font-semibold text-primary-700 hover:bg-primary-50 disabled:cursor-not-allowed disabled:opacity-40"
                                                       >
-                                                         {parseInt(u.level || '100') < 300 ? `To L${parseInt(u.level || '100') + 100}` : u.level === '300' ? 'To CANDIDATE' : 'MAX'}
+                                                         {parseInt(student.level || '100') < 300 ? `To L${parseInt(student.level || '100') + 100}` : student.level === '300' ? 'To Candidate' : 'Max'}
                                                       </button>
-                                                      {u.membershipStatus !== 'active' && !u.paid && (
-                                                         <button
-                                                            onClick={() => handleActivateStudent(u)}
-                                                            className="text-[10px] font-black uppercase tracking-widest text-emerald-600 hover:text-emerald-800 transition-colors"
-                                                         >
+                                                      {student.membershipStatus !== 'active' && !student.paid && (
+                                                         <button type="button" onClick={() => handleActivateStudent(student)} className="whitespace-nowrap rounded-md border border-emerald-200 px-2 py-1.5 font-semibold text-emerald-700 hover:bg-emerald-50">
                                                             Activate
                                                          </button>
                                                       )}
-                                                      {u.level && u.level !== '100' && (
-                                                         <button
-                                                            onClick={() => handleDemoteStudent(u)}
-                                                            className="text-[10px] font-black uppercase tracking-widest text-orange-600 hover:text-orange-800 transition-colors"
-                                                         >
+                                                      {student.level && student.level !== '100' && (
+                                                         <button type="button" onClick={() => handleDemoteStudent(student)} className="whitespace-nowrap rounded-md border border-amber-200 px-2 py-1.5 font-semibold text-amber-700 hover:bg-amber-50">
                                                             Demote
                                                          </button>
                                                       )}
-                                                      <button
-                                                         onClick={() => handleBlockToggle(u)}
-                                                         className={`text-[10px] font-black uppercase tracking-widest transition-colors ${u.isBlocked ? 'text-emerald-600 hover:text-emerald-800' : 'text-red-500 hover:text-red-700'}`}
-                                                      >
-                                                         {u.isBlocked ? 'Unblock' : 'Block'}
+                                                      <button type="button" onClick={() => handleBlockToggle(student)} className={`whitespace-nowrap rounded-md border px-2 py-1.5 font-semibold ${student.isBlocked ? 'border-emerald-200 text-emerald-700 hover:bg-emerald-50' : 'border-red-200 text-red-600 hover:bg-red-50'}`}>
+                                                         {student.isBlocked ? 'Unblock' : 'Block'}
                                                       </button>
-                                                      <button
-                                                         onClick={() => handleDeleteUser(u)}
-                                                         className="text-[10px] font-black uppercase tracking-widest text-red-600 hover:text-red-800 transition-colors"
-                                                      >
+                                                      <button type="button" onClick={() => handleDeleteUser(student)} className="whitespace-nowrap rounded-md border border-red-200 px-2 py-1.5 font-semibold text-red-600 hover:bg-red-50">
                                                          Remove
                                                       </button>
                                                    </div>
                                                 </td>
                                              )}
                                           </tr>
-                                       ))
-                                 )}
-                              </tbody>
+                                       ))}
+                                 </React.Fragment>
+                              ))
+                           )}
+                        </tbody>
+                     </table>
+                  </div>
+               </Card>
+            </PageWrapper>
+         </div>
+      );
+   }
 
-                           </table>
-                        </div>
-                     </Card>
-                   </section>
-            </div>
+   return (
+      <div className={embedded ? '' : 'min-h-screen bg-slate-50'}>
+         {!embedded && <Navbar />}
+         <PageWrapper>
+            <section className="animate-in fade-in slide-in-from-bottom-4">
+                     <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <h1 className="text-xl font-black tracking-tight text-slate-900">Modules</h1>
+                        {canWrite && (
+                           <button
+                              onClick={handleOpenCreate}
+                              className="w-full rounded-lg bg-slate-900 px-5 py-3 text-xs font-black uppercase tracking-wide text-white shadow-sm transition hover:bg-primary-600 sm:w-auto"
+                           >
+                              New Exam
+                           </button>
+                        )}
+                     </div>
+                     <div className="overflow-x-auto rounded-md border border-slate-300 bg-white">
+                        <table className="w-full min-w-[1200px] border-collapse text-left text-xs">
+                           <thead>
+                              <tr className="bg-slate-100 text-slate-700">
+                                 {['#', 'Module', 'Subject', 'Questions', 'Duration', 'Shuffle', 'Status', 'Actions'].map(heading => (
+                                    <th key={heading} scope="col" className="border border-slate-300 px-3 py-2.5 text-[10px] font-black uppercase tracking-wide">
+                                       {heading}
+                                    </th>
+                                 ))}
+                              </tr>
+                           </thead>
+                           <tbody>
+                              {loading ? (
+                                 <tr>
+                                    <td colSpan={8} className="border border-slate-200 px-4 py-10 text-center font-medium text-slate-500">Accessing modules...</td>
+                                 </tr>
+                              ) : levelQuizzes.length === 0 ? (
+                                 <tr>
+                                    <td colSpan={8} className="border border-slate-200 px-4 py-10 text-center text-slate-500">No active modules for this level.</td>
+                                 </tr>
+                              ) : (
+                                 levelQuizzes.map((quiz, index) => (
+                                    <tr key={quiz.id} className="odd:bg-white even:bg-slate-50 hover:bg-sky-50">
+                                       <td className="w-12 border border-slate-200 px-3 py-2.5 text-right tabular-nums text-slate-500">{index + 1}</td>
+                                       <td className="max-w-[240px] border border-slate-200 px-3 py-2.5 font-semibold text-slate-900">{quiz.title}</td>
+                                       <td className="max-w-[200px] border border-slate-200 px-3 py-2.5 text-slate-600">{quiz.subjectTitle || 'ANSWER ALL QUESTIONS'}</td>
+                                       <td className="border border-slate-200 px-3 py-2.5 text-right tabular-nums">{quiz.totalQuestions}</td>
+                                       <td className="whitespace-nowrap border border-slate-200 px-3 py-2.5 text-right tabular-nums">{quiz.timeLimit} min</td>
+                                       <td className="border border-slate-200 px-3 py-2.5 text-slate-600">{quiz.shuffleQuestions || quiz.shuffleOptions ? 'Yes' : 'No'}</td>
+                                       <td className="border border-slate-200 px-3 py-2.5">
+                                          <span className={`inline-flex rounded-full px-2 py-1 text-[10px] font-bold ${
+                                             quiz.published ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'
+                                          }`}>
+                                             {quiz.published ? 'Published' : 'Draft'}
+                                          </span>
+                                       </td>
+                                       <td className="border border-slate-200 px-3 py-2.5">
+                                          <div className="flex items-center gap-1.5">
+                                             <Link to={`/admin/questions/${quiz.id}`} className="whitespace-nowrap rounded-md border border-slate-300 px-2 py-1.5 font-semibold text-slate-700 hover:bg-slate-100">
+                                                Questions
+                                             </Link>
+                                             <Link to={`/admin/reports?quizId=${quiz.id}`} className="whitespace-nowrap rounded-md border border-slate-300 px-2 py-1.5 font-semibold text-slate-700 hover:bg-slate-100">
+                                                Analysis
+                                             </Link>
+                                             <Link to={`/admin/live-monitor/${quiz.id}`} className="whitespace-nowrap rounded-md border border-emerald-200 px-2 py-1.5 font-semibold text-emerald-700 hover:bg-emerald-50">
+                                                Monitor
+                                             </Link>
+                                             <button
+                                                type="button"
+                                                onClick={() => handleOpenEdit(quiz)}
+                                                className="rounded-md border border-primary-200 px-2 py-1.5 font-semibold text-primary-700 hover:bg-primary-50"
+                                             >
+                                                Edit
+                                             </button>
+                                             <button
+                                                type="button"
+                                                onClick={() => togglePublish(quiz)}
+                                                className={`whitespace-nowrap rounded-md border px-2 py-1.5 font-semibold ${
+                                                   quiz.published ? 'border-amber-200 text-amber-700 hover:bg-amber-50' : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
+                                                }`}
+                                             >
+                                                {quiz.published ? 'Stop' : 'Publish'}
+                                             </button>
+                                             <button
+                                                type="button"
+                                                onClick={() => handleDeleteQuiz(quiz.id, quiz.title)}
+                                                className="rounded-md border border-red-200 px-2 py-1.5 font-semibold text-red-600 hover:bg-red-50"
+                                             >
+                                                Delete
+                                             </button>
+                                          </div>
+                                       </td>
+                                    </tr>
+                                 ))
+                              )}
+                           </tbody>
+                        </table>
+                     </div>
+                     <div className="mt-4 flex justify-end">
+                        <button
+                           type="button"
+                           onClick={openRegistry}
+                           className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary-700 px-5 py-3 text-xs font-black uppercase tracking-wide text-white shadow-sm transition hover:bg-primary-800 sm:w-auto"
+                        >
+                           <span>Go to Student Registry</span>
+                           <i className="fas fa-arrow-right" aria-hidden="true"></i>
+                        </button>
+                     </div>
+            </section>
 
          {/* Quiz Creation / Edit — Full Page Slide-over */}
          {showModal && (
@@ -1124,7 +1257,6 @@ const LevelManagement: React.FC = () => {
                </Container>
             </div>
          )}
-         </Container>
 
          <Modal
             isOpen={!!confirmModal}
@@ -1152,6 +1284,7 @@ const LevelManagement: React.FC = () => {
          </Modal>
 
 
+         </PageWrapper>
       </div>
    );
 };

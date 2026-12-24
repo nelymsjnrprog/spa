@@ -56,18 +56,75 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    function hasLevelAccess() {
-      // Access is granted if:
-      // 1. User is an Admin (bypasses level-based payment locks)
-      // 2. OR the student has an 'active' membership status
-      // 3. OR the student has the legacy 'paid: true' flag (backward compatibility)
-      //    This matches the app-level checkAccess() in membershipService.ts
-      
-      let userDoc = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    function quizMatchesStudent(quizId, userId) {
+      let quizPath = /databases/$(database)/documents/quizzes/$(quizId);
+      let userPath = /databases/$(database)/documents/users/$(userId);
+      return exists(quizPath) &&
+             exists(userPath) &&
+             get(quizPath).data.get('published', false) == true &&
+             (
+               !('level' in get(quizPath).data) ||
+               get(quizPath).data.level == get(userPath).data.get('level', '100')
+             ) &&
+             (
+               !('institution' in get(quizPath).data) ||
+               get(quizPath).data.institution == '' ||
+               get(userPath).data.get('institution', '') == 'Pending' ||
+               get(quizPath).data.institution == get(userPath).data.get('institution', '')
+             ) &&
+             (
+               !('allowedPrograms' in get(quizPath).data) ||
+               get(quizPath).data.allowedPrograms.size() == 0 ||
+               get(userPath).data.get('program', '') in get(quizPath).data.allowedPrograms
+             ) &&
+             (
+               get(quizPath).data.get('allowedUsers', []).size() == 0 ||
+               request.auth.token.get('email', '') in get(quizPath).data.allowedUsers
+             ) &&
+             (
+               get(quizPath).data.get('availableFrom', null) == null ||
+               get(quizPath).data.availableFrom <= request.time.toMillis()
+             ) &&
+             (
+               get(quizPath).data.get('availableUntil', null) == null ||
+               get(quizPath).data.availableUntil >= request.time.toMillis()
+             );
+    }
 
-      return isAdmin() ||
-             userDoc.get('membershipStatus', 'pending') == 'active' ||
-             userDoc.get('paid', false) == true;
+    function hasQuizAccess(quizId) {
+      let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      return isSignedIn() && (
+        isAdmin() ||
+        (
+          isNotBlocked() &&
+          quizMatchesStudent(quizId, request.auth.uid) &&
+          (
+            get(userPath).data.get('membershipStatus', 'pending') == 'active' ||
+            get(userPath).data.get('paid', false) == true ||
+            get(userPath).data.get('freeQuizId', null) == quizId
+          )
+        )
+      );
+    }
+
+    function canClaimFreeQuiz(quizId, userId) {
+      let userPath = /databases/$(database)/documents/users/$(userId);
+      return isSignedIn() &&
+             request.auth.uid == userId &&
+             exists(userPath) &&
+             get(userPath).data.get('role', '') == 'student' &&
+             get(userPath).data.get('membershipStatus', 'pending') != 'active' &&
+             get(userPath).data.get('paid', false) != true &&
+             get(userPath).data.get('freeQuizId', null) == null &&
+             quizMatchesStudent(quizId, userId);
+    }
+
+    function hasPaidMembership() {
+      let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      return isSignedIn() && exists(userPath) && (
+        get(userPath).data.get('membershipStatus', 'pending') == 'active' ||
+        get(userPath).data.get('paid', false) == true
+      );
     }
 
     // ==========================================
@@ -78,21 +135,32 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if isSelf(userId) || isAdmin();
       allow list: if isAdmin();
-      allow create: if isAdmin() || (isSelf(userId) && request.resource.data.role == 'student');
+      allow create: if isAdmin() || (
+        isSelf(userId) &&
+        request.resource.data.role == 'student' &&
+        request.resource.data.get('membershipStatus', 'pending') == 'pending' &&
+        request.resource.data.get('paid', false) == false &&
+        !('freeQuizId' in request.resource.data)
+      );
       allow update: if isAdmin() || (
         isSelf(userId) && 
         isNotBlocked() && 
         request.resource.data.role == resource.data.role &&
         request.resource.data.email == resource.data.email &&
+        request.resource.data.get('membershipStatus', resource.data.get('membershipStatus', 'pending')) == resource.data.get('membershipStatus', 'pending') &&
+        request.resource.data.get('paid', resource.data.get('paid', false)) == resource.data.get('paid', false) &&
+        (
+          request.resource.data.get('freeQuizId', null) == resource.data.get('freeQuizId', null) ||
+          (
+            resource.data.get('freeQuizId', null) == null &&
+            request.resource.data.get('freeQuizId', null) is string &&
+            canClaimFreeQuiz(request.resource.data.freeQuizId, userId)
+          )
+        ) &&
         (
           !('level' in resource.data) || 
           resource.data.level == 'Pending' || 
           request.resource.data.level == resource.data.level
-        ) &&
-        (
-          !('membershipStatus' in resource.data) ||
-          request.resource.data.get('membershipStatus', 'pending') == resource.data.get('membershipStatus', 'pending') ||
-          (resource.data.get('membershipStatus', 'pending') == 'pending' && request.resource.data.membershipStatus == 'active')
         )
       );
       allow delete: if isAdmin();
@@ -100,34 +168,34 @@ service cloud.firestore {
 
     // Quiz Modules (Exams)
     match /quizzes/{quizId} {
-      allow get: if isSignedIn() && (isAdmin() || (resource.data.published == true && isNotBlocked() && hasLevelAccess()));
-      allow list: if isSignedIn() && (isAdmin() || (isNotBlocked() && hasLevelAccess())); 
+      allow get: if hasQuizAccess(quizId);
+      allow list: if isAdmin();
       allow create, update, delete: if isAdmin();
     }
 
     // Question Bank
     match /questions/{questionId} {
-      allow read, list: if isSignedIn() && (isAdmin() || hasLevelAccess());
+      allow get, list: if isSignedIn() && (isAdmin() || hasQuizAccess(resource.data.quizId));
       allow create, update, delete: if isAdmin();
     }
 
     // Student Submissions
     match /submissions/{submissionId} {
-      allow get: if isSignedIn() && (isAdmin() || (request.auth.uid == resource.data.studentId && isNotBlocked() && hasLevelAccess()));
+      allow get: if isSignedIn() && (isAdmin() || (request.auth.uid == resource.data.studentId && hasQuizAccess(resource.data.quizId)));
       // Students can only list their own submissions; admins can list all
-      allow list: if isSignedIn() && (isAdmin() || (isNotBlocked() && hasLevelAccess()));
+      allow list: if isSignedIn() && (isAdmin() || (request.auth.uid == resource.data.studentId && hasQuizAccess(resource.data.quizId)));
       // Create: student must own the submission. New students (no currentSessionId) are also allowed.
       allow create: if isSignedIn() && 
                        request.resource.data.studentId == request.auth.uid && 
                        isNotBlocked() && 
-                       hasLevelAccess() &&
+                       hasQuizAccess(request.resource.data.quizId) &&
                        (isAdmin() || hasValidSession());
       // Update: students can only update active submissions and only specific fields
       allow update: if isAdmin() || (
         isSignedIn() && 
         request.auth.uid == resource.data.studentId && 
         isNotBlocked() &&
-        hasLevelAccess() &&
+        hasQuizAccess(resource.data.quizId) &&
         hasValidSession() &&
         resource.data.status == 'active' &&
         (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -162,7 +230,20 @@ service cloud.firestore {
     // Payment Records
     match /payments/{paymentId} {
       allow read: if isAdmin();
-      allow create: if isSignedIn() && (request.resource.data.userId == request.auth.uid || !('userId' in request.resource.data));
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Sanitized quiz metadata used to populate the student dashboard.
+    match /quiz_catalog/{quizId} {
+      allow get, list: if isSignedIn() && isNotBlocked() && resource.data.published == true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    // A quiz code resolves only to its quiz ID; quiz content still follows quiz access rules.
+    match /quiz_codes/{code} {
+      allow get: if resource.data.published == true;
+      allow list: if false;
+      allow create, update, delete: if isAdmin();
     }
 
     // Admin Logs
@@ -179,8 +260,8 @@ service cloud.firestore {
     }
 
     match /Library/{resourceId} {
-      // Students can only read/list published resources
-      allow read, list: if isSignedIn() && (isAdmin() || resource.data.published == true);
+      // Library access requires an active paid membership.
+      allow read, list: if isAdmin() || (isSignedIn() && hasPaidMembership() && resource.data.published == true);
       allow create, update, delete: if isAdmin();
     }
   }

@@ -1,70 +1,135 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 import AuthSlidePanel from './AuthSlidePanel';
-import { membershipService } from '../services/membershipService';
-import { MembershipSettings } from '../core/types';
-import ContactSlidePanel from '../components/ContactSlidePanel';
-import { quizService } from '../services/quizService';
-import { supportService } from '../services/supportService';
 
-const ProductDemoScenes: React.FC<{ activeScene: number }> = ({ activeScene }) => {
+const StudentQuizDemo: React.FC<{ activeScene: number }> = ({ activeScene }) => {
   return (
     <div className="absolute inset-0">
-      {/* Scene 1: Teacher Creates Quiz */}
-      <div className={`absolute inset-0 p-8 flex flex-col items-center justify-center transition-all duration-700 ${activeScene === 0 ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'}`}>
-        <div className="w-full max-w-sm bg-white rounded-xl shadow-lg border border-slate-100 p-6 space-y-4">
-          <div className="flex items-center gap-2 border-b border-slate-50 pb-3">
-            <div className="w-8 h-8 bg-primary-100 rounded text-primary-600 flex items-center justify-center font-bold">+</div>
-            <span className="font-bold text-black">Create Quiz</span>
-          </div>
-          <div className="space-y-3">
-            <div className="h-4 w-3/4 bg-slate-50 rounded animate-typing"></div>
-            <div className="h-4 w-1/2 bg-slate-50 rounded animate-typing-delayed"></div>
-            <div className="grid grid-cols-2 gap-2 pt-2">
-              {[1, 2, 3, 4].map(i => <div key={i} className="h-8 border border-slate-100 rounded-lg"></div>)}
-            </div>
-          </div>
-          <button className={`w-full py-3 rounded-lg font-bold text-white transition-all ${activeScene === 0 ? 'bg-[#1a732a] scale-100' : 'bg-slate-200 scale-95'}`}>
-            Generate Code
-          </button>
-          <div className={`mt-2 py-2 bg-primary-50 rounded-lg text-center font-mono font-bold text-primary-700 transition-all duration-500 ${activeScene === 0 ? 'opacity-100 scale-100' : 'opacity-0 scale-50'}`}>
-            #ACA247
-          </div>
-        </div>
-      </div>
-
-      {/* Scene 2: Student Enters Code */}
-      <div className={`absolute inset-0 p-8 flex flex-col items-center justify-center transition-all duration-700 ${activeScene === 1 ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'}`}>
-        <div className="w-full max-w-sm space-y-6 text-center">
-          <h3 className="text-xl font-extrabold text-black">Join a Quiz</h3>
-          <div className="flex items-center bg-white p-2 rounded-xl shadow-xl border border-slate-200">
-            <div className="flex-1 px-4 py-3 text-lg font-mono font-bold text-[#1a732a] animate-type-code">
-              #ACA247
-            </div>
-            <button className="bg-[#1a732a] text-white w-12 h-12 rounded-lg flex items-center justify-center animate-pulse">
-              →
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Scene 3: Student Attempts Quiz */}
-      <div className={`absolute inset-0 p-8 flex flex-col items-center justify-center transition-all duration-700 ${activeScene === 2 ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'}`}>
-        <div className="w-full max-w-sm bg-white rounded-xl shadow-lg border border-slate-100 p-6 space-y-6">
-          <div className="space-y-2">
-            <div className="h-4 w-full bg-slate-900 rounded"></div>
-            <div className="h-4 w-2/3 bg-slate-900 rounded"></div>
-          </div>
-          <div className="space-y-3">
-            {[1, 2, 3, 4].map(i => (
-              <div key={i} className={`h-12 border-2 rounded-xl flex items-center px-4 font-bold transition-all duration-500 ${i === 2 && activeScene === 2 ? 'border-[#1a732a] bg-[#ecfdf5] translate-x-2' : 'border-slate-50 text-slate-300'}`}>
-                Option {i}
+      {/* Scene 1: Start an examination */}
+      <div className={`absolute inset-0 flex items-center justify-center p-4 sm:p-6 transition-all duration-700 ${activeScene === 0 ? 'translate-y-0 opacity-100' : 'translate-y-10 opacity-0'}`}>
+        <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-4 shadow-xl sm:p-5">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary-50 text-primary-600">
+                <i className="fas fa-book-open" aria-hidden="true"></i>
               </div>
-            ))}
+              <div>
+                <p className="text-xs font-bold text-slate-900">Quiz dashboard</p>
+                <p className="text-[10px] font-semibold text-slate-500">Available examination</p>
+              </div>
+            </div>
+            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[9px] font-black uppercase tracking-wide text-slate-500">Step 1 of 3</span>
           </div>
-          <div className={`mt-4 py-4 bg-[#1a732a] rounded-xl text-center text-white font-black text-2xl transition-all duration-1000 delay-500 ${activeScene === 2 ? 'opacity-100 scale-100' : 'opacity-0 scale-90'}`}>
-            8 / 10 ✓
+
+          <div className="rounded-xl bg-slate-50 p-3.5 sm:p-4">
+            <p className="text-[10px] font-black uppercase tracking-[0.16em] text-primary-600">Medical Surgical Nursing</p>
+            <h3 className="mt-1 text-lg font-extrabold tracking-tight text-slate-900">Respiratory System</h3>
+            <p className="text-xs font-medium text-slate-500">Practice examination</p>
+            <div className="mt-3 grid grid-cols-2 divide-x divide-slate-200 rounded-lg border border-slate-200 bg-white py-2.5">
+              <div className="text-center">
+                <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Time Limit</p>
+                <p className="mt-0.5 text-sm font-black text-slate-900">30 minutes</p>
+              </div>
+              <div className="text-center">
+                <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Questions</p>
+                <p className="mt-0.5 text-sm font-black text-slate-900">20</p>
+              </div>
+            </div>
+          </div>
+
+          <button type="button" className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-primary-600 py-3 text-sm font-bold text-white shadow-md shadow-primary-100">
+            Begin Examination
+            <i className="fas fa-arrow-right text-xs" aria-hidden="true"></i>
+          </button>
+        </div>
+      </div>
+
+      {/* Scene 2: Answer questions and track progress */}
+      <div className={`absolute inset-0 flex items-center justify-center p-3 sm:p-5 transition-all duration-700 ${activeScene === 1 ? 'translate-y-0 opacity-100' : 'translate-y-10 opacity-0'}`}>
+        <div className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-3 shadow-xl sm:p-4">
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="truncate text-[10px] font-black uppercase tracking-wider text-primary-600">Medical Surgical Nursing</p>
+              <p className="text-xs font-bold text-slate-900">Respiratory System</p>
+            </div>
+            <div className="shrink-0 rounded-lg bg-slate-50 px-2.5 py-1.5 text-right">
+              <p className="text-[8px] font-black uppercase tracking-wide text-slate-400">Time Remaining</p>
+              <p className="font-mono text-sm font-black text-slate-900">24:12</p>
+            </div>
+          </div>
+
+          <div className="mb-2.5">
+            <div className="mb-1 flex justify-between text-[9px] font-bold text-slate-500">
+              <span>Progress</span>
+              <span>7 / 20 answered</span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
+              <div className="h-full w-[35%] rounded-full bg-primary-600"></div>
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-slate-50 p-2.5 sm:p-3">
+            <p className="mb-1 text-[9px] font-black uppercase tracking-wider text-primary-600">Question 8 of 20</p>
+            <p className="text-xs font-bold leading-snug text-slate-900 sm:text-sm">What should you do before patient care to reduce infection risk?</p>
+            <div className="mt-2 space-y-1">
+              {[
+                'Perform hand hygiene',
+                'Reuse gloves between patients',
+                'Skip hand hygiene when wearing gloves',
+                'Share equipment without cleaning it',
+              ].map((option, index) => (
+                <div
+                  key={option}
+                  className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-[10px] font-semibold sm:text-xs ${
+                    index === 0 ? 'border-primary-500 bg-primary-50 text-primary-800' : 'border-slate-200 bg-white text-slate-600'
+                  }`}
+                >
+                  <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-[9px] font-black ${
+                    index === 0 ? 'border-primary-600 bg-white text-primary-700' : 'border-slate-200 bg-slate-50 text-slate-400'
+                  }`}>
+                    {String.fromCharCode(65 + index)}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">{option}</span>
+                  {index === 0 && <i className="fas fa-check text-[9px] text-primary-600" aria-hidden="true"></i>}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="mt-2.5 flex items-center justify-between">
+            <button type="button" className="rounded-lg border border-slate-200 px-3 py-1.5 text-[9px] font-black uppercase tracking-wide text-slate-500">Previous</button>
+            <span className="text-[9px] font-bold text-slate-400">Question 8 of 20</span>
+            <button type="button" className="rounded-lg bg-primary-600 px-3 py-1.5 text-[9px] font-black uppercase tracking-wide text-white">Next →</button>
+          </div>
+        </div>
+      </div>
+
+      {/* Scene 3: Review and submit answers */}
+      <div className={`absolute inset-0 flex items-center justify-center p-4 sm:p-6 transition-all duration-700 ${activeScene === 2 ? 'translate-y-0 opacity-100' : 'translate-y-10 opacity-0'}`}>
+        <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-4 shadow-xl sm:p-5">
+          <div className="mb-3 text-center">
+            <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[9px] font-black uppercase tracking-wider text-emerald-700">Step 3 of 3</span>
+            <h3 className="mt-2 text-lg font-extrabold text-slate-900">Review Summary</h3>
+            <p className="text-xs font-medium text-slate-500">Check your responses before final submission.</p>
+          </div>
+
+          <div className="mb-3 grid grid-cols-2 gap-2">
+            <div className="rounded-xl bg-slate-50 p-3 text-center">
+              <p className="text-[9px] font-black uppercase tracking-wider text-slate-400">Completion</p>
+              <p className="mt-1 text-xl font-black text-slate-900">18 / 20</p>
+              <p className="text-[10px] font-semibold text-slate-500">questions answered</p>
+            </div>
+            <div className="rounded-xl bg-slate-50 p-3 text-center">
+              <p className="text-[9px] font-black uppercase tracking-wider text-slate-400">Time Remaining</p>
+              <p className="mt-1 font-mono text-xl font-black text-slate-900">09:14</p>
+              <p className="text-[10px] font-semibold text-slate-500">until auto-submit</p>
+            </div>
+          </div>
+
+          <div className="flex gap-2">
+            <button type="button" className="flex-1 rounded-xl border border-slate-200 px-3 py-2.5 text-[9px] font-black uppercase tracking-wide text-slate-600">Go Back &amp; Review</button>
+            <button type="button" className="flex-1 rounded-xl bg-emerald-600 px-3 py-2.5 text-[9px] font-black uppercase tracking-wide text-white">Submit</button>
           </div>
         </div>
       </div>
@@ -74,55 +139,28 @@ const ProductDemoScenes: React.FC<{ activeScene: number }> = ({ activeScene }) =
 
 const LandingPage: React.FC = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
-  const [quizCode, setQuizCode] = useState('');
-  const [bannerQuizCode, setBannerQuizCode] = useState('');
+  const { pathname } = useLocation();
+  const { user, loading: authLoading } = useAuth();
   const [activeScene, setActiveScene] = useState(0);
+  const heroRef = useRef<HTMLElement | null>(null);
   
   // Auth Panel State
-  const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [isAuthOpen, setIsAuthOpen] = useState(pathname === '/login');
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
-  const [pendingQuizCode, setPendingQuizCode] = useState<string | undefined>(undefined);
-  const [pendingLevel, setPendingLevel] = useState<string | undefined>(undefined);
-
-  // Additional Panels State
-  const [isPricingOpen, setIsPricingOpen] = useState(false);
-
-  const [isTermsOpen, setIsTermsOpen] = useState(false);
-  const [isPrivacyOpen, setIsPrivacyOpen] = useState(false);
-  const [membershipSettings, setMembershipSettings] = useState<MembershipSettings | null>(null);
-  const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
 
   useEffect(() => {
-    const handleBeforeInstallPrompt = (e: any) => {
-      e.preventDefault();
-      setDeferredPrompt(e);
-    };
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-    return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    const adsenseScript = document.createElement('script');
+    adsenseScript.async = true;
+    adsenseScript.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2203519194902315';
+    adsenseScript.crossOrigin = 'anonymous';
+    document.head.appendChild(adsenseScript);
+
+    return () => adsenseScript.remove();
   }, []);
-
-  const handleInstallPWA = () => {
-    if (deferredPrompt) {
-      deferredPrompt.prompt();
-      deferredPrompt.userChoice.then((choiceResult: any) => {
-        if (choiceResult.outcome === 'accepted') {
-          console.log('User accepted the A2HS prompt');
-        }
-        setDeferredPrompt(null);
-      });
-    } else {
-      alert("To install SmartPrep on Android:\n1. Open Chrome menu (⋮)\n2. Tap 'Install app' or 'Add to home screen'.");
-    }
-  };
-
-  const handleIOSInstall = () => {
-    alert("To install SmartPrep on iOS:\n1. Open this site in Safari\n2. Tap the 'Share' icon (square with arrow)\n3. Scroll down and tap 'Add to Home Screen'.");
-  };
 
   // Body Scroll Lock
   useEffect(() => {
-    if (isAuthOpen || isPricingOpen || isTermsOpen || isPrivacyOpen) {
+    if (isAuthOpen) {
       document.body.style.overflow = 'hidden';
       document.documentElement.style.overflow = 'hidden';
     } else {
@@ -135,635 +173,244 @@ const LandingPage: React.FC = () => {
       document.body.style.overflow = 'auto';
       document.documentElement.style.overflow = 'auto';
     };
-  }, [isAuthOpen, isPricingOpen, isTermsOpen, isPrivacyOpen]);
+  }, [isAuthOpen]);
 
-  // Subscribe to membership settings
-  useEffect(() => {
-    const unsubscribe = membershipService.subscribeMembershipSettings(setMembershipSettings);
-    return () => unsubscribe();
-  }, []);
-
-  // Support Form State
-  const [supportData, setSupportData] = useState({ name: '', email: '', subject: '', message: '' });
-  const [supportSubmitted, setSupportSubmitted] = useState(false);
-  const [isSubmittingSupport, setIsSubmittingSupport] = useState(false);
-
-  const handleSupportSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsSubmittingSupport(true);
-    try {
-      await supportService.submitInquiry(supportData);
-      setSupportSubmitted(true);
-      setSupportData({ name: '', email: '', subject: '', message: '' });
-      setTimeout(() => setSupportSubmitted(false), 5000);
-    } catch (error) {
-      console.error("Error submitting support inquiry:", error);
-      alert("Failed to send message. Please try again later.");
-    } finally {
-      setIsSubmittingSupport(false);
-    }
-  };
-
-  const openAuth = (mode: 'login' | 'signup', code?: string, level?: string) => {
+  const openAuth = (mode: 'login' | 'signup') => {
     setAuthMode(mode);
-    setPendingQuizCode(code);
-    setPendingLevel(level);
     setIsAuthOpen(true);
   };
 
   useEffect(() => {
     const timer = setInterval(() => {
       setActiveScene((prev) => (prev + 1) % 3);
-    }, 3000);
+    }, 4000);
     return () => clearInterval(timer);
   }, []);
 
-  const handleBannerJoin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const code = bannerQuizCode.trim();
-    if (!code) return;
+  useEffect(() => {
+    const hero = heroRef.current;
+    if (!hero) return;
 
-    if (!/^\d{6}$/.test(code)) {
-      alert('Please enter a valid 6-digit numeric quiz code.');
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      hero.style.position = 'relative';
       return;
     }
 
-    try {
-      const quiz = await quizService.getQuizByCode(code);
-      
-      if (!quiz) {
-        alert('Invalid or inactive quiz code. Please check with your teacher.');
-        return;
-      }
+    const pinHero = () => {
+      hero.style.top = `${Math.min(0, window.innerHeight - hero.offsetHeight)}px`;
+    };
+    const updateHeroProgress = () => {
+      const progress = Math.min(1, window.scrollY / (hero.offsetHeight * 0.75));
+      hero.style.setProperty('--p', progress.toFixed(3));
+      hero.style.setProperty('--art-y', `${progress * 70}px`);
+      hero.style.setProperty('--art-scale', `${1 + progress * 0.08}`);
+      hero.style.setProperty('--art-opacity', `${1 - progress * 0.75}`);
+      hero.style.setProperty('--actions-opacity', `${Math.max(0, 1 - progress * 1.3)}`);
+    };
 
-      // Check expiry
-      if (quiz.availableUntil && quiz.availableUntil < Date.now()) {
-        alert('This quiz session has already ended.');
-        return;
-      }
+    window.addEventListener('resize', pinHero);
+    window.addEventListener('scroll', updateHeroProgress, { passive: true });
+    pinHero();
+    updateHeroProgress();
 
-      // Smart Student Detection
-      if (user) {
-        // Already logged in, jump straight to quiz
-        navigate(`/student/quiz/${quiz.id}`);
-      } else {
-        // Not logged in, save destination and show login
-        sessionStorage.setItem('pendingQuizId', quiz.id);
-        openAuth('login');
-      }
-    } catch (error) {
-      console.error("Error checking quiz code:", error);
-      alert('An error occurred while verifying the quiz code.');
+    let observer: IntersectionObserver | undefined;
+    if ('IntersectionObserver' in window) {
+      observer = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('in');
+            observer?.unobserve(entry.target);
+          }
+        });
+      }, { threshold: 0.15 });
+
+      document.querySelectorAll('.reveal-on-scroll').forEach((element) => {
+        element.classList.add('rv');
+        observer?.observe(element);
+      });
     }
-  };
 
-  const handleStart = () => {
-    if (user) {
-      navigate('/dispatch');
-    } else {
-      openAuth('login');
-    }
-  };
-
-
-
-
+    return () => {
+      window.removeEventListener('resize', pinHero);
+      window.removeEventListener('scroll', updateHeroProgress);
+      observer?.disconnect();
+    };
+  }, []);
 
   return (
-    <div className="min-h-screen bg-white font-['Inter'] text-slate-900">
+    <div className="landing-page min-h-screen font-['Inter']">
       {/* Navigation */}
-      <nav className="fixed top-0 w-full z-50 bg-white border-b border-slate-100 px-5 py-3.5 md:px-6 flex items-center justify-between safe-pt">
+      <nav className="landing-header">
         {/* Left: Logo */}
         <div className="flex items-center gap-2 cursor-pointer" onClick={() => navigate('/')}>
-          <span className="text-lg font-bold tracking-tight text-slate-900 leading-tight">SMARTPREPACA</span>
+          <span>SMARTPREPACA</span>
         </div>
 
-        {/* Center: Empty (for balance) */}
-        <div className="hidden md:flex flex-1"></div>
-
-        {/* Right: Navigation Items */}
-        <div className="flex items-center gap-3 md:gap-4">
-          <button 
-            onClick={() => openAuth('login')}
-            className="text-[14px] md:text-[15px] font-medium text-slate-900 hover:text-primary-600 transition-colors px-2"
-          >
-            Log In
-          </button>
-          <button 
-            onClick={() => openAuth('signup')}
-            className="bg-[#1a732a] text-white px-4 py-2 md:px-5 md:py-2.5 rounded-lg text-[14px] md:text-[15px] font-semibold hover:bg-[#145920] transition-all shadow-sm active:scale-95"
-          >
-            Sign Up
-          </button>
-        </div>
       </nav>
 
-      {/* Join Quiz Banner Section */}
-      <div className="pt-24 px-6 bg-white">
-        <div className="max-w-4xl mx-auto bg-[#2D4A6B] rounded-2xl p-8 shadow-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-6 transition-all hover:shadow-primary-900/10">
-          <div className="text-left">
-            <h2 className="text-2xl font-bold text-white mb-1">Join a Quiz</h2>
-            <p className="text-slate-300 text-sm font-medium">Access your session instantly</p>
-          </div>
-          <form onSubmit={handleBannerJoin} className="w-full max-w-sm flex items-center bg-white p-1 rounded-lg border-4 border-[#ffffff20]">
-            <span className="pl-4 text-[#1a732a] font-mono text-xl">#</span>
-            <input 
-              type="text" 
-              placeholder="Enter 6-digit code"
-              value={bannerQuizCode}
-              onChange={(e) => setBannerQuizCode(e.target.value.replace(/\D/g, '').substring(0, 6))}
-              maxLength={6}
-              className="flex-1 min-w-0 px-2 py-3 outline-none text-lg font-mono font-bold text-[#2D4A6B] placeholder:font-sans placeholder:font-normal placeholder:text-slate-300"
-            />
-            {bannerQuizCode.length > 0 && (
-              <button 
-                type="submit"
-                className="bg-[#1a732a] text-white w-12 h-12 shrink-0 rounded-r-lg flex items-center justify-center hover:bg-[#145920] transition-all shadow-lg active:scale-90"
-              >
-                <svg viewBox="0 0 24 24" className="w-6 h-6" fill="none" stroke="currentColor" strokeWidth="3">
-                  <path d="M5 12h14M12 5l7 7-7 7" />
-                </svg>
-              </button>
-            )}
-          </form>
-        </div>
-      </div>
-
       {/* Hero Section */}
-      <section className="pt-24 pb-20 px-6 bg-[#f4f1ea]">
-        <div className="max-w-4xl mx-auto text-center">
-          <div className="space-y-10">
-            <h1 className="text-[42px] lg:text-[72px] font-[850] leading-[1.1] tracking-tight text-slate-900">
-              Make your preparation <br className="hidden lg:block" /> truly <span className="text-[#1a732a]">interactive</span>.
-            </h1>
-            <p className="text-lg lg:text-xl text-slate-600 max-w-2xl mx-auto leading-relaxed font-medium">
-              The easiest way to prepare for exams, engage with content, and track your progress through smart, adaptive technology.
-            </p>
+      <section ref={heroRef} className="landing-hero relative isolate overflow-hidden px-6">
+        <svg
+          className="landing-hero-art"
+          viewBox="0 0 360 580"
+          role="presentation"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <defs>
+            <linearGradient id="s" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="580">
+              <stop offset="0" stopColor="#021207" />
+              <stop offset=".7" stopColor="#03190a" />
+              <stop offset="1" stopColor="#06280f" stopOpacity=".5" />
+            </linearGradient>
+            <filter id="b" x="-40%" y="-20%" width="180%" height="140%">
+              <feGaussianBlur stdDeviation="16" />
+            </filter>
+            <g id="fig">
+              <path d="M152 190L144 214C124 218 104 224 97 242C92 256 88 276 84 296L93 301C88 332 87 362 83 392C78 412 78 428 86 433C94 436 98 426 95 413C99 382 105 344 112 301L118 266C119 302 131 330 130 358C128 390 112 414 112 446C110 490 116 530 114 580H254C250 530 254 486 249 446C245 414 232 390 232 358C232 326 242 300 244 264L253 301C260 340 265 382 271 413C268 426 272 436 280 433C288 428 287 412 282 392C278 362 277 332 272 301L282 296C277 272 273 250 266 237C258 224 240 219 222 213C212 208 206 202 205 194V168C209 172 217 175 224 174C233 173 237 167 236 158C240 156 240 153 237 150C241 148 242 145 239 142C244 141 249 139 247 134C243 127 238 120 239 113C241 100 239 90 232 82C222 70 206 66 190 69C166 73 154 92 152 118Z" />
+              <path d="M196 69C166 68 148 86 145 116C142 146 146 172 138 200C131 226 122 254 126 292L133 281L137 298L145 283L152 296L158 278L167 286C163 256 171 228 182 204C190 182 192 156 190 132C196 112 206 92 222 80C214 73 206 69 196 69Z" />
+            </g>
+          </defs>
+          <use href="#fig" fill="#8ef09a" opacity=".45" filter="url(#b)" transform="translate(-12 -4)" />
+          <use href="#fig" fill="url(#s)" />
+        </svg>
+        <div className="landing-hero-content">
+          <h1 className="sr-only">SmartPrepAca – Online Exam Preparation</h1>
+          <div className="landing-hero-actions">
+            {authLoading ? (
+              <span className="sr-only">Loading account</span>
+            ) : user ? (
+              <button
+                type="button"
+                onClick={() => navigate('/dispatch')}
+                className="landing-auth-tab landing-auth-tab--active"
+              >
+                Go to Dashboard
+              </button>
+            ) : (
+              <div className="landing-auth-tabs" role="group" aria-label="Account access">
+                <button
+                  type="button"
+                  aria-pressed="true"
+                  onClick={() => openAuth('signup')}
+                  className="landing-auth-tab landing-auth-tab--active"
+                >
+                  Register
+                </button>
+                <button
+                  type="button"
+                  aria-pressed="false"
+                  onClick={() => openAuth('login')}
+                  className="landing-auth-tab"
+                >
+                  Login
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </section>
 
-
-
-
-
-      {/* Product Demo Section */}
-      <section className="py-24 px-6 bg-[#F8F9FA]">
-        <div className="max-w-4xl mx-auto text-center mb-16 space-y-4">
-          <h2 className="text-3xl lg:text-5xl font-extrabold text-slate-900">See How It Works</h2>
-          <p className="text-lg text-slate-600 font-medium">From quiz creation to student results — in seconds</p>
-        </div>
-
-        <div className="max-w-3xl mx-auto">
-          <div className="relative aspect-video bg-white rounded-[2rem] shadow-2xl border border-slate-200 overflow-hidden flex flex-col">
-            {/* Browser Header Mockup */}
-            <div className="h-10 bg-slate-50 border-b border-slate-100 flex items-center px-4 gap-1.5">
-              <div className="w-2.5 h-2.5 rounded-full bg-slate-200"></div>
-              <div className="w-2.5 h-2.5 rounded-full bg-slate-200"></div>
-              <div className="w-2.5 h-2.5 rounded-full bg-slate-200"></div>
-              <div className="ml-4 h-5 w-48 bg-white rounded border border-slate-100"></div>
+      <div className="next">
+        <div className="peek reveal-on-scroll">
+          <div className="peek-intro">
+            <svg className="landing-down-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+            <h3>See how it works</h3>
+            <a className="pill" href="#how">Show me</a>
+          </div>
+          <div className="demo-window">
+            <div className="demo-window-header" aria-hidden="true">
+              <span></span><span></span><span></span>
+              <div></div>
             </div>
-
-            {/* Scenes Container */}
-            <div className="flex-1 relative overflow-hidden">
-              <ProductDemoScenes activeScene={activeScene} />
+            <div className="demo-window-scenes">
+              <StudentQuizDemo activeScene={activeScene} />
             </div>
           </div>
-
-          {/* Indicators */}
-          <div className="flex justify-center gap-2 mt-8">
+          <div className="demo-indicators" aria-hidden="true">
             {[0, 1, 2].map((i) => (
-              <div key={i} className={`w-2.5 h-2.5 rounded-full transition-colors ${activeScene === i ? 'bg-[#1a732a]' : 'bg-slate-200'}`}></div>
+              <span key={i} className={activeScene === i ? 'is-active' : ''}></span>
             ))}
           </div>
         </div>
-      </section>
 
-      {/* Support Section */}
-      <section className="py-20 px-6 bg-white border-t border-slate-100">
-        <div className="max-w-4xl mx-auto">
-          <div className="flex flex-col lg:flex-row gap-16 lg:gap-24 items-start">
-
-            {/* Left: Heading + descriptor */}
-            <div className="lg:w-5/12 space-y-5 lg:pt-2">
-
-              <h2 className="text-3xl lg:text-4xl font-black text-[#1a1a1a] tracking-tight leading-snug">
-                Need help with something?
-              </h2>
-              <p className="text-[15px] text-black font-medium leading-relaxed">
-                Send us a message and we'll get back to you within 24 hours.
-              </p>
-            </div>
-
-            {/* Right: Form */}
-            <div className="lg:w-7/12 w-full">
-              {supportSubmitted ? (
-                <div className="py-12 text-center space-y-3">
-                  <div className="w-12 h-12 bg-[#ecfdf5] rounded-full flex items-center justify-center mx-auto mb-4">
-                    <svg viewBox="0 0 24 24" className="w-6 h-6 text-[#1a732a]" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M20 6L9 17l-5-5"/></svg>
-                  </div>
-                  <h3 className="text-lg font-black text-[#1a1a1a]">Message sent.</h3>
-                  <p className="text-black font-medium text-sm">We'll get back to you within 24 hours.</p>
-                </div>
-              ) : (
-                <form onSubmit={handleSupportSubmit} className="space-y-3">
-                  <div className="grid grid-cols-2 gap-3">
-                    <input
-                      type="text"
-                      placeholder="Your Name"
-                      required
-                      value={supportData.name}
-                      onChange={e => setSupportData({...supportData, name: e.target.value})}
-                      className="w-full bg-transparent border border-slate-200 rounded-lg py-3 px-4 text-[14px] text-[#1a1a1a] placeholder:text-black focus:border-[#1a732a] focus:outline-none transition-colors font-medium"
-                    />
-                    <input
-                      type="email"
-                      placeholder="Your Email"
-                      required
-                      value={supportData.email}
-                      onChange={e => setSupportData({...supportData, email: e.target.value})}
-                      className="w-full bg-transparent border border-slate-200 rounded-lg py-3 px-4 text-[14px] text-[#1a1a1a] placeholder:text-black focus:border-[#1a732a] focus:outline-none transition-colors font-medium"
-                    />
-                  </div>
-                  <input
-                    type="text"
-                    placeholder="Subject"
-                    required
-                    value={supportData.subject}
-                    onChange={e => setSupportData({...supportData, subject: e.target.value})}
-                    className="w-full bg-transparent border border-slate-200 rounded-lg py-3 px-4 text-[14px] text-[#1a1a1a] placeholder:text-black focus:border-[#1a732a] focus:outline-none transition-colors font-medium"
-                  />
-                  <textarea
-                    placeholder="How can we help you?"
-                    required
-                    rows={5}
-                    value={supportData.message}
-                    onChange={e => setSupportData({...supportData, message: e.target.value})}
-                    className="w-full bg-transparent border border-slate-200 rounded-lg py-3 px-4 text-[14px] text-[#1a1a1a] placeholder:text-black focus:border-[#1a732a] focus:outline-none transition-colors font-medium resize-none"
-                  ></textarea>
-                  <button
-                    type="submit"
-                    disabled={isSubmittingSupport}
-                    className="w-full bg-[#1a1a1a] text-white py-3.5 rounded-lg font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    {isSubmittingSupport ? 'Sending...' : 'Send Message'}
-                  </button>
-                </form>
-              )}
-            </div>
-
+        <section id="features">
+          <h2 className="reveal-on-scroll">Preparation that answers back</h2>
+          <div className="rail reveal-on-scroll">
+            <article className="card g">
+              <svg viewBox="0 0 200 150" aria-hidden="true" fill="none" stroke="#8ef09a" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="50" y="20" width="100" height="115" rx="14" />
+                <path d="M70 55l8 8 14-16M105 58h26M70 95l8 8 14-16M105 98h26" />
+              </svg>
+              <div><h3>Prepare for exams</h3><p>Practise with quizzes and see how ready you are.</p></div>
+            </article>
+            <article className="card">
+              <svg viewBox="0 0 200 150" aria-hidden="true" fill="none" stroke="#8ef09a" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M45 30h110a12 12 0 0 1 12 12v50a12 12 0 0 1-12 12H95l-30 26v-26H45a12 12 0 0 1-12-12V42a12 12 0 0 1 12-12z" />
+                <path d="M65 58h70M65 78h45" />
+              </svg>
+              <div><h3>Engage with content</h3><p>Learn by answering, not just reading.</p></div>
+            </article>
+            <article className="card g">
+              <svg viewBox="0 0 200 150" aria-hidden="true" fill="none" stroke="#8ef09a" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M35 20v110h135M55 105l32-30 27 18 46-55M135 38h25v25" />
+              </svg>
+              <div><h3>Track your progress</h3><p>See where you are improving and what to focus on next.</p></div>
+            </article>
           </div>
+        </section>
+
+        <section id="how">
+          <h2 className="reveal-on-scroll">How it works</h2>
+          <ol className="reveal-on-scroll">
+            <li>Create your account</li>
+            <li>Take a quiz</li>
+            <li>Review your results</li>
+          </ol>
+        </section>
+
+        <section>
+          <h2 className="reveal-on-scroll">Questions</h2>
+          <details className="reveal-on-scroll">
+            <summary>Who is SmartPrepAca for?</summary>
+            <p>Anyone preparing for an exam or building an assessment.</p>
+          </details>
+          <details className="reveal-on-scroll">
+            <summary>Can I use it on my phone?</summary>
+            <p>Yes. It works in your phone’s browser.</p>
+          </details>
+          <details className="reveal-on-scroll">
+            <summary>How do I start?</summary>
+            <p>Tap Register to create your account and begin.</p>
+          </details>
+        </section>
+
+        <div className="end reveal-on-scroll">
+          <h2>Ready when you are</h2>
+          {!authLoading && (
+            <button
+              type="button"
+              onClick={() => user ? navigate('/dispatch') : openAuth('signup')}
+              className="landing-register-button"
+            >
+              {user ? 'Go to Dashboard' : 'Register'}
+            </button>
+          )}
         </div>
-      </section>
 
-      <footer className="bg-primary-600 text-white py-12 md:py-16 px-6">
-        <div className="max-w-7xl mx-auto">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-10 md:gap-12 mb-12">
-            {/* Column 1: Brand */}
-            <div className="space-y-4">
-              <h3 className="font-bold text-xl tracking-tight uppercase">SMARTPREPACA</h3>
-              <p className="text-white/70 text-sm font-medium leading-relaxed">The smart way to prepare and assess</p>
-            </div>
-
-            {/* Column 2: Product */}
-            <div className="space-y-5">
-              <h4 className="text-[10px] font-black uppercase tracking-[0.2em] text-white/60">Product</h4>
-              <ul className="space-y-3">
-                <li><button onClick={() => setIsPricingOpen(true)} className="text-[14px] font-bold text-white/75 hover:text-white transition-colors">Pricing</button></li>
-                <li><a href="#" className="text-[14px] font-bold text-white/75 hover:text-white transition-colors">Blog</a></li>
-              </ul>
-            </div>
-
-            {/* Column 3: Company */}
-            <div className="space-y-5">
-              <h4 className="text-[10px] font-black uppercase tracking-[0.2em] text-white/60">Company</h4>
-              <ul className="space-y-3">
-                <li><button onClick={() => setIsPrivacyOpen(true)} className="text-[14px] font-bold text-white/75 hover:text-white transition-colors">Privacy</button></li>
-                <li><button onClick={() => setIsTermsOpen(true)} className="text-[14px] font-bold text-white/75 hover:text-white transition-colors">Terms</button></li>
-
-              </ul>
-            </div>
-
-            {/* Column 4: DOWNLOAD APP */}
-            <div className="space-y-5">
-              <h4 className="text-[10px] font-black uppercase tracking-[0.2em] text-white/60">DOWNLOAD APP</h4>
-              <ul className="space-y-3">
-                <li>
-                  <button onClick={handleIOSInstall} className="flex items-center gap-2.5 text-[14px] font-bold text-white/75 hover:text-white transition-all group">
-                    <div className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center group-hover:bg-white/20 transition-all">
-                      <i className="fab fa-apple"></i>
-                    </div>
-                    <span>iOS App (Safari)</span>
-                  </button>
-                </li>
-                <li>
-                  <button onClick={handleInstallPWA} className="flex items-center gap-2.5 text-[14px] font-bold text-white/75 hover:text-white transition-all group">
-                    <div className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center group-hover:bg-white/20 transition-all">
-                      <i className="fab fa-android"></i>
-                    </div>
-                    <span>Android PWA</span>
-                  </button>
-                </li>
-                <li className="pt-2">
-                  <a href="#" className="inline-flex items-center gap-2.5 text-[12px] font-bold text-white bg-white/10 px-5 py-3 rounded-2xl hover:bg-white/20 transition-all border border-white/5">
-                    <i className="fab fa-whatsapp text-lg text-emerald-400"></i>
-                    Join Community
-                  </a>
-                </li>
-              </ul>
-            </div>
-          </div>
-
-          <div className="pt-8 border-t border-white/10 flex flex-col md:flex-row justify-between items-center gap-4">
-            <p className="text-[11px] font-bold text-white/50 tracking-wide">© 2026 SmartPrepAca. All rights reserved.</p>
-          </div>
-        </div>
-      </footer>
-      <style>{`
-        @keyframes typing {
-          from { width: 0; opacity: 0; }
-          to { width: 75%; opacity: 1; }
-        }
-        @keyframes typing-delayed {
-          from { width: 0; opacity: 0; }
-          20% { width: 0; opacity: 0; }
-          to { width: 50%; opacity: 1; }
-        }
-        .animate-typing {
-          animation: typing 1.5s ease-out forwards;
-        }
-        .animate-typing-delayed {
-          animation: typing-delayed 2s ease-out forwards;
-        }
-        @keyframes typeCode {
-          0% { content: ""; }
-          20% { content: "#"; }
-          40% { content: "#A"; }
-          60% { content: "#AC"; }
-          80% { content: "#ACA"; }
-          100% { content: "#ACA247"; }
-        }
-        .animate-type-code::after {
-          content: "";
-          animation: typeCode 1.5s steps(7) forwards;
-        }
-      `}</style>
-
+        <footer className="landing-footer">
+          <p>© 2026 SmartPrepAca. All rights reserved.</p>
+        </footer>
+      </div>
       {/* Auth Slide Panel */}
-      <AuthSlidePanel 
-        isOpen={isAuthOpen} 
-        onClose={() => setIsAuthOpen(false)} 
-        initialMode={authMode} 
-        quizCode={pendingQuizCode}
-        initialLevel={pendingLevel}
-      />
-
-      {/* Pricing Slide Panel */}
-      <PricingSlidePanel 
-        isOpen={isPricingOpen} 
-        onClose={() => setIsPricingOpen(false)} 
-        settings={membershipSettings}
-        onSelectPlan={(level) => {
-          setIsPricingOpen(false);
-          openAuth('signup', undefined, level);
-        }}
-      />
-
-
-
-      {/* Terms Slide Panel */}
-      <TermsSlidePanel 
-        isOpen={isTermsOpen} 
-        onClose={() => setIsTermsOpen(false)} 
-      />
-
-      {/* Privacy Slide Panel */}
-      <PrivacySlidePanel 
-        isOpen={isPrivacyOpen} 
-        onClose={() => setIsPrivacyOpen(false)} 
+      <AuthSlidePanel
+        isOpen={isAuthOpen}
+        onClose={() => setIsAuthOpen(false)}
+        initialMode={authMode}
       />
     </div>
   );
 };
-
-const TermsSlidePanel: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen, onClose }) => {
-  return (
-    <div className={`fixed inset-0 h-full w-full bg-white z-[110] transition-all duration-700 ease-in-out transform ${isOpen ? 'translate-y-0 opacity-100' : 'translate-y-12 opacity-0 pointer-events-none'} flex flex-col overflow-y-auto safe-pt`}>
-      <div className="min-h-screen w-full flex flex-col items-center py-12 px-6 sm:py-20">
-        <div className="w-full max-w-4xl">
-          <div className="flex justify-between items-center mb-16">
-            <button onClick={onClose} className="group flex items-center gap-2 text-black hover:text-black transition-all font-black uppercase text-[10px] tracking-widest">
-              <div className="w-10 h-10 rounded-full bg-slate-50 flex items-center justify-center group-hover:bg-slate-100 transition-all">
-                <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
-              </div>
-              <span>Close</span>
-            </button>
-          </div>
-
-          <div className="mb-16">
-            <h2 className="text-4xl sm:text-6xl font-black tracking-tight mb-4 text-black">Terms of Service</h2>
-            <p className="text-black font-medium text-xl">Last Updated: April 27, 2026</p>
-          </div>
-
-          <div className="prose prose-slate max-w-none space-y-10">
-            <section className="space-y-4">
-              <h3 className="text-2xl font-black text-black">Acceptance of Terms</h3>
-              <p className="text-black leading-relaxed font-medium">By accessing or using SmartPrepAca, you agree to be bound by these Terms of Service. If you do not agree to all of these terms, you should not use our services.</p>
-            </section>
-
-            <section className="space-y-4">
-              <h3 className="text-2xl font-black text-black">Description of Service</h3>
-              <p className="text-black leading-relaxed font-medium">SmartPrepAca provides an online examination and academic preparation platform. We reserve the right to modify or discontinue any part of the service at any time without prior notice.</p>
-            </section>
-
-            <section className="space-y-4">
-              <h3 className="text-2xl font-black text-black">User Conduct</h3>
-              <p className="text-black leading-relaxed font-medium">You agree to use the platform for lawful purposes only. Prohibited conduct includes but is not limited to:</p>
-              <ul className="list-disc pl-6 space-y-2 text-black font-medium">
-                <li>Attempting to cheat or bypass examination security measures.</li>
-                <li>Sharing account credentials with third parties.</li>
-                <li>Using the service to transmit malicious software or spam.</li>
-                <li>Harvesting student or instructor data without authorization.</li>
-              </ul>
-            </section>
-
-            <section className="space-y-4">
-              <h3 className="text-2xl font-black text-black">Intellectual Property</h3>
-              <p className="text-black leading-relaxed font-medium">All content on SmartPrepAca, including text, graphics, logos, and software, is the property of SmartPrepAca or its content suppliers and is protected by intellectual property laws.</p>
-            </section>
-
-            <section className="space-y-4">
-              <h3 className="text-2xl font-black text-black">Limitation of Liability</h3>
-              <p className="text-black leading-relaxed font-medium">SmartPrepAca shall not be liable for any indirect, incidental, special, or consequential damages resulting from the use or inability to use the service.</p>
-            </section>
-
-            <section className="space-y-4">
-              <h3 className="text-2xl font-black text-black">Governing Law</h3>
-              <p className="text-black leading-relaxed font-medium">These terms shall be governed by and construed in accordance with the laws of the jurisdiction in which SmartPrepAca operates, without regard to its conflict of law principles.</p>
-            </section>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-const PrivacySlidePanel: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen, onClose }) => {
-  return (
-    <div className={`fixed inset-0 h-full w-full bg-white z-[110] transition-all duration-700 ease-in-out transform ${isOpen ? 'translate-y-0 opacity-100' : 'translate-y-12 opacity-0 pointer-events-none'} flex flex-col overflow-y-auto safe-pt`}>
-      <div className="min-h-screen w-full flex flex-col items-center py-12 px-6 sm:py-20">
-        <div className="w-full max-w-4xl">
-          <div className="flex justify-between items-center mb-16">
-            <button onClick={onClose} className="group flex items-center gap-2 text-black hover:text-black transition-all font-black uppercase text-[10px] tracking-widest">
-              <div className="w-10 h-10 rounded-full bg-slate-50 flex items-center justify-center group-hover:bg-slate-100 transition-all">
-                <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
-              </div>
-              <span>Close</span>
-            </button>
-          </div>
-
-          <div className="mb-16">
-            <h2 className="text-4xl sm:text-6xl font-black tracking-tight mb-4 text-black">Privacy Policy</h2>
-            <p className="text-black font-medium text-xl">Last Updated: April 27, 2026</p>
-          </div>
-
-          <div className="prose prose-slate max-w-none space-y-10">
-            <section className="space-y-4">
-              <h3 className="text-2xl font-black text-black">Information We Collect</h3>
-              <p className="text-black leading-relaxed font-medium">We collect information you provide directly to us, such as when you create an account, participate in an exam, or contact support. This may include:</p>
-              <ul className="list-disc pl-6 space-y-2 text-black font-medium">
-                <li>Name, email address, and phone number.</li>
-                <li>Institution and academic program details.</li>
-                <li>Quiz responses and performance data.</li>
-                <li>Payment information (processed securely through Paystack).</li>
-              </ul>
-            </section>
-
-            <section className="space-y-4">
-              <h3 className="text-2xl font-black text-black">How We Use Your Information</h3>
-              <p className="text-black leading-relaxed font-medium">We use the information we collect to provide, maintain, and improve our services, including:</p>
-              <ul className="list-disc pl-6 space-y-2 text-black font-medium">
-                <li>Processing your registration and verifying your identity.</li>
-                <li>Generating and storing your exam results.</li>
-                <li>Enabling real-time monitoring for authorized instructors.</li>
-                <li>Communicating with you about your account and platform updates.</li>
-              </ul>
-            </section>
-
-            <section className="space-y-4">
-              <h3 className="text-2xl font-black text-black">Data Security</h3>
-              <p className="text-black leading-relaxed font-medium">We implement a variety of security measures to maintain the safety of your personal information. However, no method of transmission over the Internet or electronic storage is 100% secure.</p>
-            </section>
-
-            <section className="space-y-4">
-              <h3 className="text-2xl font-black text-black">Sharing of Information</h3>
-              <p className="text-black leading-relaxed font-medium">We do not sell or rent your personal information to third parties. We may share information with your institution or authorized instructors for academic purposes.</p>
-            </section>
-
-            <section className="space-y-4">
-              <h3 className="text-2xl font-black text-black">Your Rights</h3>
-              <p className="text-black leading-relaxed font-medium">You have the right to access, correct, or delete your personal information. You can manage most of your data through your profile dashboard.</p>
-            </section>
-
-            <section className="space-y-4">
-              <h3 className="text-2xl font-black text-black">Cookies</h3>
-              <p className="text-black leading-relaxed font-medium">We use cookies to improve your browsing experience and analyze site traffic. You can choose to disable cookies through your browser settings, though this may affect platform functionality.</p>
-            </section>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-const PricingSlidePanel: React.FC<{ isOpen: boolean; onClose: () => void; settings: MembershipSettings | null; onSelectPlan: (level: string) => void }> = ({ isOpen, onClose, settings, onSelectPlan }) => {
-  const levels = [
-    { id: '100', name: 'Level 100', key: 'form1', features: ['Standard Quiz Access', 'Results Tracking', 'Academic Support'] },
-    { id: '200', name: 'Level 200', key: 'form2', features: ['Advanced Quiz Access', 'Results Tracking', 'Mock Examinations'] },
-    { id: '300', name: 'Level 300', key: 'form3', features: ['Full Curriculum Access', 'Performance Analytics', 'Live Monitoring'] },
-    { id: 'Candidate', name: 'Candidate', key: 'candidate', features: ['Full Professional Prep', 'Private Simulation', 'Direct Feedback'] }
-  ];
-
-  return (
-    <div className={`fixed inset-0 h-full w-full bg-white z-[110] transition-all duration-700 ease-in-out transform ${isOpen ? 'translate-y-0 opacity-100' : 'translate-y-12 opacity-0 pointer-events-none'} flex flex-col overflow-y-auto safe-pt`}>
-      <div className="min-h-screen w-full flex flex-col items-center py-12 px-6 sm:py-20">
-        <div className="w-full max-w-7xl">
-          <div className="flex justify-between items-center mb-16">
-            <button onClick={onClose} className="group flex items-center gap-2 text-slate-900 hover:text-primary-600 transition-all font-black uppercase text-[10px] tracking-widest">
-              <div className="w-10 h-10 rounded-full bg-slate-50 flex items-center justify-center group-hover:bg-slate-100 transition-all">
-                <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
-              </div>
-              <span>Close</span>
-            </button>
-          </div>
-
-          <div className="text-center mb-16">
-            <h2 className="text-4xl sm:text-6xl font-black tracking-tight mb-6 text-slate-900">Pricing Plans</h2>
-            <p className="text-slate-600 font-medium text-xl max-w-2xl mx-auto">
-              Real-time subscription plans based on your academic level.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-20">
-            {levels.map((lvl) => {
-              const lvlSettings = settings ? (settings as any)[lvl.key] : { price: 0, paymentRequired: false };
-              const isFree = !lvlSettings.paymentRequired;
-
-              return (
-                <div key={lvl.id} className={`bg-white border-2 rounded-[2.5rem] p-8 flex flex-col h-full transition-all duration-500 shadow-sm hover:shadow-xl ${lvl.id === 'Candidate' ? 'border-primary-600' : 'border-slate-50'}`}>
-                  <div className="mb-8">
-                    <h3 className="text-sm font-black uppercase tracking-widest text-primary-600 mb-2">{lvl.name}</h3>
-                    <div className="flex items-baseline gap-1">
-                      <span className="text-4xl font-black text-slate-900">GHS {lvlSettings.price}</span>
-                      <span className="text-slate-500 font-bold">/term</span>
-                    </div>
-                    {isFree && <span className="inline-block mt-2 px-3 py-1 bg-red-50 text-red-600 text-[10px] font-black uppercase rounded-full">Enrollment Closed</span>}
-                  </div>
-                  <ul className="space-y-3 mb-8 flex-1">
-                    {lvl.features.map((feat, i) => (
-                      <li key={i} className="flex items-center gap-3 text-slate-600 text-sm font-medium">
-                        <svg viewBox="0 0 24 24" className="w-4 h-4 text-primary-600" fill="none" stroke="currentColor" strokeWidth="3"><path d="M20 6L9 17l-5-5"/></svg>
-                        {feat}
-                      </li>
-                    ))}
-                  </ul>
-                  <button 
-                    onClick={() => !isFree && onSelectPlan(lvl.id)}
-                    className={`w-full py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest transition-all ${isFree ? 'bg-red-50 text-red-400 cursor-not-allowed' : 'bg-primary-600 text-white hover:bg-primary-700 shadow-lg shadow-primary-600/10 active:scale-95'}`}
-                  >
-                    {isFree ? 'Enrollment Closed' : 'Choose Plan'}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-
-
-
-          <div className="max-w-3xl mx-auto space-y-12">
-            <h3 className="text-3xl font-black text-slate-900 text-center">Frequently Asked Questions</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
-              {[
-                { q: "Can I cancel anytime?", a: "Yes, you can cancel your subscription at any time from your account settings. You will maintain access until the end of your billing cycle." },
-                { q: "Is there a free trial?", a: "Absolutely! New users can explore our Pro features for 7 days before deciding to subscribe." },
-                { q: "What payment methods are accepted?", a: "We accept all major credit cards, Mobile Money (MTN, Vodafone, AirtelTigo), and Paystack-supported methods." },
-                { q: "Can I upgrade or downgrade?", a: "Yes, you can change your plan at any time. Changes are applied immediately with pro-rated billing." }
-              ].map((faq, i) => (
-                <div key={i} className="space-y-3">
-                  <h4 className="font-black text-slate-900">{faq.q}</h4>
-                  <p className="text-slate-600 font-medium leading-relaxed">{faq.a}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-
-
-
-
 export default LandingPage;

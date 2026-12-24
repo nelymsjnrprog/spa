@@ -27,7 +27,7 @@ const PaymentRequiredView: React.FC = () => {
   const handleLogout = async () => {
     try {
       await logout();
-      navigate('/login');
+      navigate('/login', { replace: true });
     } catch (err) {
       console.error("Logout failed:", err);
     }
@@ -64,14 +64,7 @@ const PaymentRequiredView: React.FC = () => {
         },
         onSuccess: async (transaction: any) => {
           try {
-            await membershipService.activateMembership(
-              profile.uid,
-              profile.email,
-              profile.level || '100',
-              levelSettings.price,
-              transaction.reference || reference,
-              true // This is a renewal payment
-            );
+            await membershipService.activateMembership(transaction.reference || reference);
           } catch (err: any) {
             setError(err.message || "Failed to activate membership after payment.");
             setLoading(false);
@@ -115,7 +108,7 @@ const PaymentRequiredView: React.FC = () => {
             Unlock
           </h1>
           <p className="text-sm text-white/70 leading-relaxed max-w-[260px] relative z-10">
-            One-time payment gives you term access to everything at your level.
+            One payment unlocks the other published quizzes and the library for your level.
           </p>
 
           {/* Floating Lock Icon */}
@@ -141,7 +134,7 @@ const PaymentRequiredView: React.FC = () => {
           </div>
           <div className="flex items-center gap-2 mb-8">
             <div className="w-4 h-[1px] bg-[#9aada4]"></div>
-            <p className="text-xs text-[#9aada4] font-medium">One-time payment · Term access</p>
+            <p className="text-xs text-[#9aada4] font-medium">One-time payment · Quiz and library access</p>
           </div>
 
           {levelSettings?.price && levelSettings.price > 0 ? (
@@ -161,7 +154,7 @@ const PaymentRequiredView: React.FC = () => {
             <div className="w-full py-4 px-6 bg-slate-50 border border-slate-100 rounded-xl text-center">
               <p className="text-[10px] font-black text-black uppercase tracking-widest mb-1">Awaiting Activation</p>
               <p className="text-xs text-black font-medium leading-relaxed">
-                Your account is pending review. Please contact administration to complete your enrollment.
+                Online payment is unavailable for this level right now. Please contact administration for access.
               </p>
             </div>
           )}

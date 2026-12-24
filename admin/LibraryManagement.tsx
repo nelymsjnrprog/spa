@@ -1,9 +1,13 @@
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Navbar, Container, Card, Modal } from '../ui/Layout';
 import { libraryService } from '../services/libraryService';
 import { LibraryResource } from '../core/types';
 import { useAuth } from '../auth/AuthProvider';
+import { adminService } from '../services/adminService';
+
+type LibraryLevelFilter = 'all' | '100' | '200' | '300' | 'candidate';
+type LibraryStatusFilter = 'all' | 'published' | 'draft';
 
 const LibraryManagement: React.FC = () => {
   const { profile } = useAuth();
@@ -11,9 +15,15 @@ const LibraryManagement: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
-  const [activeTab, setActiveTab] = useState<'all' | '100' | '200' | '300' | 'candidate'>('all');
+  const [activeLevelFilter, setActiveLevelFilter] = useState<LibraryLevelFilter>('all');
+  const [draftLevelFilter, setDraftLevelFilter] = useState<LibraryLevelFilter>('all');
+  const [activeStatusFilter, setActiveStatusFilter] = useState<LibraryStatusFilter>('all');
+  const [draftStatusFilter, setDraftStatusFilter] = useState<LibraryStatusFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [deleteModalData, setDeleteModalData] = useState<LibraryResource | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const filterContainerRef = useRef<HTMLDivElement>(null);
 
   // Form State
   const [showUploadModal, setShowUploadModal] = useState(false);
@@ -27,11 +37,65 @@ const LibraryManagement: React.FC = () => {
   const [thumbnailFile, setThumbnailFile] = useState<File | null>(null);
 
   useEffect(() => {
-    const filters = activeTab === 'all' ? {} : { level: activeTab };
+    const filters = activeLevelFilter === 'all' ? {} : { level: activeLevelFilter };
     const unsub = libraryService.subscribeToLibrary(setResources, filters);
     setLoading(false);
     return () => unsub();
-  }, [activeTab]);
+  }, [activeLevelFilter]);
+
+  useEffect(() => {
+    if (!isFilterOpen) return;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && !filterContainerRef.current?.contains(event.target)) {
+        setIsFilterOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsFilterOpen(false);
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isFilterOpen]);
+
+  const filteredResources = useMemo(() => {
+    const search = searchQuery.trim().toLowerCase();
+    return resources.filter(resource => {
+      if (activeStatusFilter === 'published' && !resource.published) return false;
+      if (activeStatusFilter === 'draft' && resource.published) return false;
+      if (!search) return true;
+      return [resource.title, resource.description, resource.fileName, resource.level]
+        .some(value => (value || '').toLowerCase().includes(search));
+    });
+  }, [resources, searchQuery, activeStatusFilter]);
+
+  const activeFilterCount = Number(activeLevelFilter !== 'all') + Number(activeStatusFilter !== 'all');
+
+  const applyFilters = () => {
+    setActiveLevelFilter(draftLevelFilter);
+    setActiveStatusFilter(draftStatusFilter);
+    setIsFilterOpen(false);
+  };
+
+  const resetFilters = () => {
+    setActiveLevelFilter('all');
+    setDraftLevelFilter('all');
+    setActiveStatusFilter('all');
+    setDraftStatusFilter('all');
+    setSearchQuery('');
+    setIsFilterOpen(false);
+  };
+
+  const formatUploadedDate = (value: LibraryResource['uploadedAt']) => {
+    const date = value?.toDate?.()
+      || (value?.seconds ? new Date(value.seconds * 1000) : new Date(value));
+    return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString();
+  };
 
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,113 +173,186 @@ const LibraryManagement: React.FC = () => {
     <div className="min-h-screen bg-slate-50">
       <Navbar />
       <Container>
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-10">
-          <div>
-            <h1 className="text-3xl font-black text-black tracking-tight">Library Management</h1>
-            <p className="text-black font-medium mt-1">Upload and manage study materials for students.</p>
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div ref={filterContainerRef} className="relative w-full sm:max-w-xl">
+            <div className="flex items-center rounded-xl border border-slate-300 bg-white shadow-sm transition focus-within:ring-2 focus-within:ring-primary-500">
+              <i className="fas fa-search ml-4 text-xs text-slate-400" aria-hidden="true"></i>
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={event => setSearchQuery(event.target.value)}
+                placeholder="Search title, description or filename"
+                aria-label="Search library resources"
+                className="min-w-0 flex-1 border-0 bg-transparent px-3 py-3 text-sm outline-none focus:ring-0"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setDraftLevelFilter(activeLevelFilter);
+                  setDraftStatusFilter(activeStatusFilter);
+                  setIsFilterOpen(open => !open);
+                }}
+                aria-label={`Filters${activeFilterCount ? `, ${activeFilterCount} active` : ''}`}
+                aria-expanded={isFilterOpen}
+                className={`relative mr-1.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                  isFilterOpen ? 'bg-primary-50 text-primary-700' : 'text-slate-500 hover:bg-slate-100'
+                }`}
+              >
+                <i className="fas fa-filter text-sm" aria-hidden="true"></i>
+                {activeFilterCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary-600 px-1 text-[9px] font-bold text-white">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {isFilterOpen && (
+              <div className="absolute left-0 right-0 z-30 mt-2 rounded-xl border border-slate-200 bg-white p-4 shadow-xl animate-in fade-in slide-in-from-top-2 duration-150 sm:w-80">
+                <div className="space-y-3">
+                  <label className="block text-xs font-semibold text-slate-600">
+                    Academic Level
+                    <select
+                      value={draftLevelFilter}
+                      onChange={event => setDraftLevelFilter(event.target.value as LibraryLevelFilter)}
+                      className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-800 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
+                    >
+                      <option value="all">All levels</option>
+                      <option value="100">Level 100</option>
+                      <option value="200">Level 200</option>
+                      <option value="300">Level 300</option>
+                      <option value="candidate">Candidate</option>
+                    </select>
+                  </label>
+                  <label className="block text-xs font-semibold text-slate-600">
+                    Publication Status
+                    <select
+                      value={draftStatusFilter}
+                      onChange={event => setDraftStatusFilter(event.target.value as LibraryStatusFilter)}
+                      className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-800 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
+                    >
+                      <option value="all">All statuses</option>
+                      <option value="published">Published</option>
+                      <option value="draft">Draft</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="mt-4 flex flex-col-reverse gap-2 border-t border-slate-100 pt-3 sm:flex-row sm:justify-between">
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+                  >
+                    Reset Filters
+                  </button>
+                  <button
+                    type="button"
+                    onClick={applyFilters}
+                    className="rounded-lg bg-primary-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-primary-700"
+                  >
+                    Apply Filters
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
-          <button 
+
+          <button
             onClick={() => setShowUploadModal(true)}
-            className="bg-primary-600 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-primary-700 transition-all shadow-lg shadow-primary-600/20 active:scale-95 flex items-center gap-2"
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary-600 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-primary-700"
           >
             <i className="fas fa-plus"></i>
             Upload Resource
           </button>
         </div>
 
-        {/* Tabs */}
-        <div className="flex flex-wrap gap-2 mb-8">
-          {['all', '100', '200', '300', 'candidate'].map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab as any)}
-              className={`px-5 py-2 rounded-lg font-black text-[10px] uppercase tracking-widest transition-all ${
-                activeTab === tab 
-                  ? 'bg-slate-900 text-white shadow-lg shadow-slate-200' 
-                  : 'bg-white text-black hover:bg-slate-100 border border-slate-200'
-              }`}
-            >
-              {tab === 'all' ? 'All Resources' : `Level ${tab}`}
-            </button>
-          ))}
+        <div className="mb-2 flex items-center justify-between text-xs text-slate-500">
+          <span>Library resources</span>
+          <span>{filteredResources.length} of {resources.length}</span>
         </div>
 
-        {loading ? (
-          <div className="flex flex-col items-center justify-center py-20">
-            <div className="w-10 h-10 border-4 border-primary-600 border-t-transparent rounded-full animate-spin mb-4"></div>
-            <p className="text-black font-bold uppercase tracking-widest text-[10px]">Loading Library...</p>
+        <Card className="overflow-hidden border border-slate-300 shadow-sm">
+          <div className="max-h-[70vh] overflow-auto">
+            <table className="w-full min-w-[1100px] border-collapse text-left text-xs">
+              <thead>
+                <tr className="bg-slate-100 text-slate-700">
+                  {['#', 'Title', 'Description', 'Level', 'PDF file', 'Status', 'Uploaded', 'Actions'].map(heading => (
+                    <th key={heading} scope="col" className="sticky top-0 z-10 border border-slate-300 bg-slate-100 px-3 py-3 text-[10px] font-black uppercase tracking-wide">
+                      {heading}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr>
+                    <td colSpan={8} className="border border-slate-300 px-6 py-12 text-center font-medium text-slate-500">
+                      <i className="fas fa-circle-notch mb-2 block animate-spin text-lg"></i>
+                      Loading library resources...
+                    </td>
+                  </tr>
+                ) : filteredResources.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="border border-slate-300 px-6 py-12 text-center text-slate-500">
+                      {resources.length === 0 ? 'No resources found. Upload a PDF to get started.' : 'No resources match your search or filters.'}
+                    </td>
+                  </tr>
+                ) : (
+                  filteredResources.map((resource, index) => (
+                    <tr key={resource.id} className="odd:bg-white even:bg-slate-50 hover:bg-sky-50">
+                      <td className="w-12 border border-slate-200 px-3 py-2.5 text-right tabular-nums text-slate-500">{index + 1}</td>
+                      <td className="max-w-[240px] border border-slate-200 px-3 py-2.5 font-semibold text-slate-900">{resource.title}</td>
+                      <td className="max-w-[320px] border border-slate-200 px-3 py-2.5 text-slate-600">{resource.description || '—'}</td>
+                      <td className="whitespace-nowrap border border-slate-200 px-3 py-2.5">
+                        {resource.level.toLowerCase() === 'candidate' ? 'Candidate' : `Level ${resource.level}`}
+                      </td>
+                      <td className="max-w-[220px] border border-slate-200 px-3 py-2.5">
+                        <a href={resource.fileUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 font-semibold text-primary-700 hover:underline">
+                          <i className="fas fa-file-pdf text-red-500" aria-hidden="true"></i>
+                          <span className="truncate">{resource.fileName || 'View PDF'}</span>
+                        </a>
+                      </td>
+                      <td className="border border-slate-200 px-3 py-2.5">
+                        <span className={`inline-flex rounded-full px-2 py-1 text-[10px] font-bold ${
+                          resource.published ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'
+                        }`}>
+                          {resource.published ? 'Published' : 'Draft'}
+                        </span>
+                      </td>
+                      <td className="whitespace-nowrap border border-slate-200 px-3 py-2.5 text-slate-600">{formatUploadedDate(resource.uploadedAt)}</td>
+                      <td className="border border-slate-200 px-3 py-2.5">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => togglePublish(resource)}
+                            title={resource.published ? 'Unpublish' : 'Publish'}
+                            aria-label={`${resource.published ? 'Unpublish' : 'Publish'} ${resource.title}`}
+                            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 font-semibold transition ${
+                              resource.published ? 'border-slate-300 text-slate-600 hover:bg-slate-100' : 'border-primary-200 text-primary-700 hover:bg-primary-50'
+                            }`}
+                          >
+                            <i className={`fas ${resource.published ? 'fa-eye-slash' : 'fa-eye'}`} aria-hidden="true"></i>
+                            {resource.published ? 'Unpublish' : 'Publish'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteModalData(resource)}
+                            title="Delete resource"
+                            aria-label={`Delete ${resource.title}`}
+                            className="inline-flex items-center gap-1.5 rounded-md border border-red-200 px-2.5 py-1.5 font-semibold text-red-600 transition hover:bg-red-50"
+                          >
+                            <i className="fas fa-trash-alt" aria-hidden="true"></i>
+                            Delete
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
-        ) : resources.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-[2rem] p-20 text-center">
-            <div className="w-20 h-20 bg-slate-50 text-slate-300 rounded-full flex items-center justify-center mx-auto mb-6">
-              <i className="fas fa-book text-3xl"></i>
-            </div>
-            <h3 className="text-xl font-bold text-black mb-2">No resources found</h3>
-            <p className="text-black">Start by uploading your first PDF handout or book.</p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-6">
-            {resources.map((resource) => (
-              <Card key={resource.id} className="group relative overflow-hidden flex flex-col h-full bg-white border-none shadow-lg shadow-slate-200/50 rounded-[1.2rem] sm:rounded-[2rem]">
-                {/* Thumbnail Area */}
-                <div className="aspect-[4/3] bg-slate-100 relative overflow-hidden">
-                  {resource.thumbnailUrl ? (
-                    <img src={resource.thumbnailUrl} alt={resource.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
-                  ) : (
-                    <div className="w-full h-full flex flex-col items-center justify-center text-slate-300">
-                      <i className="fas fa-file-pdf text-5xl mb-2"></i>
-                      <span className="text-[10px] font-black uppercase tracking-widest">PDF Document</span>
-                    </div>
-                  )}
-                  
-                  {/* Status Badges */}
-                  <div className="absolute top-4 left-4 flex flex-col gap-2">
-                    {resource.published ? (
-                      <span className="bg-emerald-500 text-white px-2 py-0.5 rounded-full text-[7px] sm:text-[10px] font-black uppercase tracking-widest shadow-sm">Published</span>
-                    ) : (
-                      <span className="bg-slate-500 text-white px-2 py-0.5 rounded-full text-[7px] sm:text-[10px] font-black uppercase tracking-widest shadow-sm">Draft</span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="p-3 sm:p-6 flex-1 flex flex-col">
-                  <h3 className="text-xs sm:text-lg font-black text-black mb-1 sm:mb-2 line-clamp-1">{resource.title}</h3>
-                  <p className="text-black text-[10px] sm:text-sm font-medium line-clamp-2 mb-3 sm:mb-6 flex-1">{resource.description || 'No description provided.'}</p>
-                  
-                  <div className="flex items-center justify-between pt-6 border-t border-slate-50">
-                    <div className="flex gap-2">
-                      <button 
-                        onClick={() => togglePublish(resource)}
-                        title={resource.published ? "Unpublish" : "Publish"}
-                        className={`w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl flex items-center justify-center transition-all ${
-                          resource.published ? 'bg-slate-100 text-black hover:bg-slate-200' : 'bg-primary-50 text-primary-600 hover:bg-primary-100'
-                        }`}
-                      >
-                        <i className={`fas ${resource.published ? 'fa-eye-slash' : 'fa-eye'} text-xs sm:text-base`}></i>
-                      </button>
-                      <button 
-                        onClick={() => setDeleteModalData(resource)}
-                        title="Delete"
-                        className="w-8 h-8 sm:w-10 sm:h-10 bg-red-50 text-red-500 rounded-lg sm:rounded-xl flex items-center justify-center hover:bg-red-100 transition-all"
-                      >
-                        <i className="fas fa-trash-alt text-xs sm:text-base"></i>
-                      </button>
-                    </div>
-                    <a 
-                      href={resource.fileUrl} 
-                      target="_blank" 
-                      rel="noopener noreferrer"
-                      className="text-[10px] font-black uppercase tracking-widest text-primary-600 hover:text-primary-700 transition-colors flex items-center gap-1.5"
-                    >
-                      <span className="hidden sm:inline">View File</span>
-                      <i className="fas fa-external-link-alt text-xs sm:text-base"></i>
-                    </a>
-                  </div>
-                </div>
-              </Card>
-            ))}
-          </div>
-        )}
+        </Card>
 
         {/* Upload Modal Overlay */}
         {showUploadModal && (

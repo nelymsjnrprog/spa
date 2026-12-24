@@ -1,6 +1,7 @@
-import { db } from "../core/firebase";
+import { db, functions } from "../core/firebase";
+import { httpsCallable } from "firebase/functions";
 import {
-  doc, getDoc, setDoc, onSnapshot, collection, addDoc, query, orderBy, limit, getDocs, where, serverTimestamp
+  doc, getDoc, setDoc, onSnapshot, collection, query, orderBy, limit, getDocs, where
 } from "firebase/firestore";
 import { MembershipSettings, MembershipLevelSettings, PaymentRecord, UserProfile } from "../core/types";
 
@@ -94,23 +95,6 @@ export const membershipService = {
   },
 
   /**
-   * Record a successful payment
-   */
-  async recordPayment(payment: Omit<PaymentRecord, 'id' | 'createdAt'>): Promise<string> {
-    // If not explicitly set, try to infer if it's a renewal based on level > 100
-    const isRenewal = payment.isRenewal !== undefined 
-      ? payment.isRenewal 
-      : (payment.formLevel !== '100' && payment.formLevel !== 'Candidate');
-
-    const docRef = await addDoc(collection(db, "payments"), {
-      ...payment,
-      isRenewal,
-      createdAt: serverTimestamp()
-    });
-    return docRef.id;
-  },
-
-  /**
    * Get recent payments (admin view)
    */
   async getRecentPayments(maxResults: number = 50): Promise<PaymentRecord[]> {
@@ -138,46 +122,25 @@ export const membershipService = {
     });
   },
 
-  /**
-   * Centralized Access Logic:
-   * (settings[levelKey].paymentRequired === false) || (profile.membershipStatus === 'active')
-   */
+  /** Centralized membership access for payment-required routes. */
   checkAccess(profile: UserProfile | null, settings: MembershipSettings): boolean {
     if (!profile) return false;
     if (profile.role === 'admin') return true; 
     
-    // 1. Manual override
-    if (profile.membershipStatus === 'active') return true;
+    // Keep legacy paid profiles aligned with the Firestore access rules.
+    if (profile.membershipStatus === 'active' || profile.paid === true) return true;
 
-    // 2. We skip strict DB payment check here for performance in AuthProvider, 
-    // but the 'pending' status alone will lock the user.
-    // Promotion sets status to 'pending', which returns false here.
-    return false;
+    // Levels configured without a required payment remain freely accessible.
+    const levelSettings = this.getFormLevelSettings(settings, profile.level || '100');
+    return levelSettings.paymentRequired === false;
   },
 
   /**
    * Activate membership for an existing user 
    */
-  async activateMembership(userId: string, email: string, level: string, amount: number, reference: string, isRenewal: boolean = false): Promise<void> {
-    const userRef = doc(db, "users", userId);
-    
-    // 1. Update user profile
-    await setDoc(userRef, { 
-      membershipStatus: 'active',
-      paid: true // For backward compatibility with some UI checks
-    }, { merge: true });
-
-    // 2. Record the payment
-    await this.recordPayment({
-      email: email.toLowerCase(),
-      formLevel: level,
-      amount: amount,
-      status: 'success',
-      reference: reference,
-      userId: userId,
-      isRenewal: isRenewal,
-      createdAt: Date.now(),
-    });
+  async activateMembership(reference: string): Promise<void> {
+    const activate = httpsCallable(functions, "activateMembership");
+    await activate({ reference });
   },
 
   /**

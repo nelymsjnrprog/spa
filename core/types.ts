@@ -13,6 +13,7 @@ export interface UserProfile {
   program?: string;
   isBlocked?: boolean;
   currentSessionId?: string;
+  freeQuizId?: string;
   createdAt: number;
   membershipStatus?: 'active' | 'pending';
   paid?: boolean; // For backward compatibility with older profile structures
@@ -97,6 +98,26 @@ export interface Quiz {
   questionsPerPage?: number;
   shuffleQuestions?: boolean;
   shuffleOptions?: boolean;
+}
+
+export interface QuizCatalogEntry {
+  id: string;
+  subjectTitle?: string;
+  title: string;
+  description: string;
+  allowedPrograms?: string[];
+  timeLimit: number;
+  totalQuestions: number;
+  published: boolean;
+  createdAt: number;
+  status?: Quiz['status'];
+  showResults?: boolean;
+  availableFrom?: number;
+  availableUntil?: number;
+  institution?: string;
+  level?: string;
+  defaultMarkPerQuestion?: number;
+  accessRestricted?: boolean;
 }
 
 export interface Question {

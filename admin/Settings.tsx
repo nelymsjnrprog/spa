@@ -1,9 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { Navbar, Container, Card, Modal } from '../ui/Layout';
 import { institutionService, Institution } from '../services/institutionService';
 import { useAuth } from '../auth/AuthProvider';
 import { adminService } from '../services/adminService';
+import StudentDirectory from './StudentDirectory';
+import StudentEnrollment from './StudentEnrollment';
+import AdminRoles from './AdminRoles';
+import MembershipPricing from './MembershipPricing';
+import LevelManagement from './LevelManagement';
+
+type SettingsSection = 'institutions' | 'students' | 'enrollment' | 'roles' | 'membership';
 
 const Settings: React.FC = () => {
     const [loading, setLoading] = useState(true);
@@ -11,6 +17,10 @@ const Settings: React.FC = () => {
     const [deleting, setDeleting] = useState<string | null>(null);
     const [institutions, setInstitutions] = useState<Institution[]>([]);
     const [newInstitutionName, setNewInstitutionName] = useState('');
+    const [activeSection, setActiveSection] = useState<SettingsSection>('institutions');
+    const [visitedSections, setVisitedSections] = useState<Set<SettingsSection>>(() => new Set(['institutions']));
+    const [managedInstitution, setManagedInstitution] = useState<string | null>(null);
+    const [managedLevel, setManagedLevel] = useState<string>();
 
     // Confirmation Modal State
     const [confirmModal, setConfirmModal] = useState<{
@@ -23,6 +33,18 @@ const Settings: React.FC = () => {
 
     const { profile } = useAuth();
     const isSuperAdmin = adminService.getEffectivePermission(profile) === 'super_admin';
+    const sections: { id: SettingsSection; label: string; icon: string }[] = [
+        { id: 'institutions', label: 'Institutions & levels', icon: 'fa-building-columns' },
+        ...(isSuperAdmin ? [
+            { id: 'students' as const, label: 'Student directory', icon: 'fa-users' },
+            { id: 'enrollment' as const, label: 'Student enrollment', icon: 'fa-user-plus' },
+            { id: 'roles' as const, label: 'Admin roles', icon: 'fa-user-shield' },
+            { id: 'membership' as const, label: 'Membership & pricing', icon: 'fa-credit-card' },
+        ] : []),
+    ];
+    const manageableInstitutions = institutions.filter((inst) =>
+        adminService.canManageInstitution(profile, inst.name)
+    );
 
     useEffect(() => {
         setLoading(true);
@@ -76,88 +98,161 @@ const Settings: React.FC = () => {
         <div className="min-h-screen bg-slate-50">
             <Navbar />
             <Container>
-                <div className="mb-10">
-                    <button 
-                        onClick={() => window.history.back()}
-                        className="text-primary-600 text-sm font-bold flex items-center mb-2 hover:translate-x-[-4px] transition-transform w-fit"
-                    >
-                        Back to Previous Page
-                    </button>
-                    <h1 className="text-3xl font-bold text-slate-900 tracking-tight">System Settings</h1>
-                    <p className="text-slate-600 font-medium">Configure core academic and administrative parameters.</p>
-                </div>
-
-                {/* Administration Suite - Moved from Navigation as requested */}
-                {isSuperAdmin && (
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
-                        {[
-                            { title: 'Student Directory', desc: 'Manage student accounts and records.', link: '/admin/students', color: 'bg-blue-600' },
-                            { title: 'Student Enrollment', desc: 'Manually create and enroll students.', link: '/admin/enrollment', color: 'bg-amber-600' },
-                            { title: 'Admin Roles', desc: 'Configure permissions and assignments.', link: '/admin/roles', color: 'bg-purple-600' },
-                            { title: 'Membership & Pricing', desc: 'Manage subscriptions and paywalls.', link: '/admin/membership', color: 'bg-emerald-600' },
-                        ].map((item, i) => (
-                            <Link key={i} to={item.link}>
-                                <Card className="p-6 border-none shadow-xl shadow-slate-200/50 hover:translate-y-[-4px] transition-all group bg-white">
-                                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Administration</p>
-                                    <h3 className="text-lg font-black text-slate-900 mb-2">{item.title}</h3>
-                                    <p className="text-sm text-slate-600 font-medium">{item.desc}</p>
-                                    <div className="mt-4 text-[10px] font-black text-primary-600 uppercase tracking-widest opacity-0 group-hover:opacity-100 transition-opacity">
-                                        Access Module
-                                    </div>
-                                </Card>
-                            </Link>
+                <nav role="tablist" aria-label="Settings sections" className="mb-6 overflow-x-auto border-b border-slate-200">
+                    <div className="flex min-w-max gap-1">
+                        {sections.map((section) => (
+                            <button
+                                key={section.id}
+                                id={`settings-tab-${section.id}`}
+                                type="button"
+                                role="tab"
+                                aria-selected={activeSection === section.id}
+                                aria-controls={`settings-panel-${section.id}`}
+                                onClick={() => {
+                                    setActiveSection(section.id);
+                                    setVisitedSections((current) => new Set(current).add(section.id));
+                                }}
+                                className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-bold transition ${
+                                    activeSection === section.id
+                                        ? 'border-primary-600 text-primary-700'
+                                        : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800'
+                                }`}
+                            >
+                                <i className={`fas ${section.icon}`} aria-hidden="true"></i>
+                                {section.label}
+                            </button>
                         ))}
                     </div>
-                )}
+                </nav>
 
+                <div
+                    role="tabpanel"
+                    id="settings-panel-institutions"
+                    aria-labelledby="settings-tab-institutions"
+                    hidden={activeSection !== 'institutions'}
+                    className="min-w-0"
+                >
+                {managedInstitution ? (
+                    <section className="mb-8 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
+                        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <h2 className="text-lg font-black text-slate-900">Academic structure</h2>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setManagedInstitution(null);
+                                    setManagedLevel(undefined);
+                                }}
+                                className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50"
+                            >
+                                <i className="fas fa-arrow-left mr-2"></i>All institutions
+                            </button>
+                        </div>
+                        <LevelManagement
+                            embedded
+                            institutionName={encodeURIComponent(managedInstitution)}
+                            level={managedLevel}
+                            onLevelChange={setManagedLevel}
+                        />
+                    </section>
+                ) : (
                 <Card className="p-0 overflow-hidden border-none shadow-xl shadow-slate-200/50 mb-10">
-                    <div className="px-8 py-5 bg-slate-900">
-                        <h2 className="text-sm font-black text-white uppercase tracking-wide">
+                    <div className="border-b border-slate-300 bg-slate-100 px-4 py-3">
+                        <h2 className="text-sm font-black text-slate-700 uppercase tracking-wide">
                             Institution Management
                         </h2>
                     </div>
-                    <div className="p-8">
-                        <div className="flex gap-4 mb-8">
+                    <div className="p-4 sm:p-5">
+                        <div className="mb-4 flex flex-col gap-3 sm:flex-row">
                             <input
                                 type="text"
                                 value={newInstitutionName}
                                 onChange={(e) => setNewInstitutionName(e.target.value)}
-                                className="flex-1 px-4 py-3 rounded-xl bg-slate-50 border-none focus:ring-2 focus:ring-primary-500 focus:bg-white outline-none transition text-sm text-slate-900"
+                                className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
                                 placeholder="Enter Institution Name (e.g., Ho Poly)"
                             />
                             <button
                                 onClick={handleAddInstitution}
                                 disabled={saving || !newInstitutionName.trim()}
-                                className="px-6 py-3 bg-primary-600 text-white rounded-xl font-bold text-xs uppercase tracking-widest hover:bg-primary-700 transition-all disabled:opacity-40"
+                                className="rounded-md bg-primary-600 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-primary-700 disabled:opacity-40"
                             >
                                 {saving ? 'Adding...' : 'Add Institution'}
                             </button>
                         </div>
 
-                        {loading ? (
-                            <div className="py-10 text-center text-slate-900 font-bold uppercase tracking-widest animate-pulse">Loading institutions...</div>
-                        ) : institutions.length === 0 ? (
-                            <div className="py-10 text-center text-slate-300 italic">No institutions configured.</div>
-                        ) : (
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                                {institutions.map(inst => (
-                                    <div key={inst.id} className="p-6 bg-white rounded-2xl border border-slate-100 shadow-sm flex items-center justify-between group">
-                                        <div className="flex items-center space-x-3">
-                                            <p className="font-bold text-slate-900">{inst.name}</p>
-                                        </div>
-                                        <button
-                                            onClick={() => handleDeleteInstitution(inst.id, inst.name)}
-                                            disabled={deleting === inst.id}
-                                            className="text-red-400 hover:text-red-600 opacity-0 group-hover:opacity-100 transition-all font-black text-[10px] uppercase tracking-widest"
-                                        >
-                                            {deleting === inst.id ? 'Deleting...' : 'Remove'}
-                                        </button>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
+                        <div className="overflow-x-auto rounded-md border border-slate-300">
+                            <table className="w-full min-w-[600px] border-collapse text-left text-sm">
+                                <thead>
+                                    <tr className="bg-slate-100 text-slate-700">
+                                        {['#', 'Institution', 'Levels & students', 'Actions'].map(heading => (
+                                            <th key={heading} scope="col" className="border border-slate-300 px-3 py-2.5 text-[10px] font-black uppercase tracking-wide">
+                                                {heading}
+                                            </th>
+                                        ))}
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {loading ? (
+                                        <tr>
+                                            <td colSpan={4} className="border border-slate-200 px-4 py-8 text-center text-sm text-slate-500">Loading institutions...</td>
+                                        </tr>
+                                    ) : manageableInstitutions.length === 0 ? (
+                                        <tr>
+                                            <td colSpan={4} className="border border-slate-200 px-4 py-8 text-center text-sm text-slate-500">No institutions configured.</td>
+                                        </tr>
+                                    ) : manageableInstitutions.map((inst, index) => (
+                                        <tr key={inst.id} className="odd:bg-white even:bg-slate-50 hover:bg-sky-50">
+                                            <td className="w-12 border border-slate-200 px-3 py-2.5 text-right tabular-nums text-slate-500">{index + 1}</td>
+                                            <td className="border border-slate-200 px-3 py-2.5 font-semibold text-slate-900">{inst.name}</td>
+                                            <td className="border border-slate-200 px-3 py-2.5">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setManagedInstitution(inst.name);
+                                                        setManagedLevel(undefined);
+                                                    }}
+                                                    className="font-semibold text-primary-700 hover:underline"
+                                                >
+                                                    Manage levels & students
+                                                </button>
+                                            </td>
+                                            <td className="border border-slate-200 px-3 py-2.5">
+                                                {isSuperAdmin && (
+                                                    <button
+                                                        onClick={() => handleDeleteInstitution(inst.id, inst.name)}
+                                                        disabled={deleting === inst.id}
+                                                        className="font-semibold text-red-600 hover:underline disabled:opacity-50"
+                                                    >
+                                                        {deleting === inst.id ? 'Deleting...' : 'Remove'}
+                                                    </button>
+                                                )}
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
                 </Card>
+                )}
+                </div>
+                {isSuperAdmin && (
+                    <>
+                <div role="tabpanel" id="settings-panel-students" aria-labelledby="settings-tab-students" hidden={activeSection !== 'students'} className="min-w-0">
+                    {visitedSections.has('students') && <StudentDirectory embedded />}
+                </div>
+                <div role="tabpanel" id="settings-panel-enrollment" aria-labelledby="settings-tab-enrollment" hidden={activeSection !== 'enrollment'} className="min-w-0">
+                    {visitedSections.has('enrollment') && <StudentEnrollment embedded />}
+                </div>
+                <div role="tabpanel" id="settings-panel-roles" aria-labelledby="settings-tab-roles" hidden={activeSection !== 'roles'} className="min-w-0">
+                    {visitedSections.has('roles') && <AdminRoles embedded />}
+                </div>
+                <div role="tabpanel" id="settings-panel-membership" aria-labelledby="settings-tab-membership" hidden={activeSection !== 'membership'} className="min-w-0">
+                    {visitedSections.has('membership') && <MembershipPricing embedded />}
+                </div>
+                    </>
+                )}
             </Container>
 
             <Modal

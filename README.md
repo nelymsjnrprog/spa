@@ -31,8 +31,11 @@ SmartPrep is a professional examination and academic prep platform designed for 
     ```
 
 ### Deployment
-The application is optimized for Firebase Hosting. To deploy your latest changes:
+The application is optimized for Firebase Hosting. Configure the Paystack secret before deploying the membership payment verifier:
 ```bash
+firebase functions:secrets:set PAYSTACK_SECRET_KEY
 npm run build
-firebase deploy
+firebase deploy --only functions,firestore:rules,hosting:smartprep
 ```
+
+The first admin visit to the dashboard backfills the published-quiz catalog used by students. New quiz publications are synced automatically.

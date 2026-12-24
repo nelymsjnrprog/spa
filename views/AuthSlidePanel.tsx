@@ -4,8 +4,6 @@ import { authService } from '../auth/authService';
 import { useAuth } from '../auth/AuthProvider';
 import { APP_CONFIG, ALLOWED_EMAIL_DOMAINS } from '../core/config';
 import { institutionService, Institution } from '../services/institutionService';
-import { membershipService } from '../services/membershipService';
-import { MembershipSettings, UserRole } from '../core/types';
 
 interface AuthSlidePanelProps {
   isOpen: boolean;
@@ -14,8 +12,6 @@ interface AuthSlidePanelProps {
   quizCode?: string; // legacy prop, kept for backward compat
   initialLevel?: string;
 }
-
-const PAYSTACK_PUBLIC_KEY = 'pk_live_20856a01dfd3a8f81f74e388d57b75546313eadd';
 
 const AuthSlidePanel: React.FC<AuthSlidePanelProps> = ({ isOpen, onClose, initialMode, quizCode: _quizCode, initialLevel }) => {
   const [mode, setMode] = useState<'login' | 'signup' | 'forgot'>(initialMode);
@@ -30,8 +26,6 @@ const AuthSlidePanel: React.FC<AuthSlidePanelProps> = ({ isOpen, onClose, initia
   const [loading, setLoading] = useState(false);
   const [resetSent, setResetSent] = useState(false);
   const [institutions, setInstitutions] = useState<Institution[]>([]);
-  const [membershipSettings, setMembershipSettings] = useState<MembershipSettings | null>(null);
-  const [paymentProcessing, setPaymentProcessing] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
   const navigate = useNavigate();
@@ -40,6 +34,7 @@ const AuthSlidePanel: React.FC<AuthSlidePanelProps> = ({ isOpen, onClose, initia
   useEffect(() => {
     setMode(initialMode);
     setError('');
+    setShowPassword(false);
     if (initialLevel) {
       setLevel(initialLevel);
     }
@@ -47,132 +42,15 @@ const AuthSlidePanel: React.FC<AuthSlidePanelProps> = ({ isOpen, onClose, initia
 
   useEffect(() => {
     if (isOpen) {
-        const unsubscribeInstitutions = institutionService.subscribeToInstitutions(setInstitutions);
-        const unsubscribeMembership = membershipService.subscribeMembershipSettings(setMembershipSettings);
-        return () => {
-          unsubscribeInstitutions();
-          unsubscribeMembership();
-        };
+      return institutionService.subscribeToInstitutions(setInstitutions);
     }
   }, [isOpen]);
-
-  const currentLevelSettings = membershipSettings
-    ? membershipService.getFormLevelSettings(membershipSettings, level)
-    : null;
-
-  const isPaymentRequired = currentLevelSettings?.paymentRequired === true;
-  const isEnrollmentClosed = level && currentLevelSettings ? !currentLevelSettings.paymentRequired : false;
-
-  const isFormComplete = 
-    displayName.trim().split(/\s+/).length >= 2 &&
-    phoneNumber.length >= 9 &&
-    institution !== '' &&
-    level !== '' &&
-    program !== '' &&
-    email.includes('@') &&
-    password.length >= 6;
 
   const handlePhoneNumberChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     let value = e.target.value.replace(/\D/g, '');
     if (value.startsWith('0')) value = value.substring(1);
     if (value.length > 9) value = value.substring(0, 9);
     setPhoneNumber(value);
-  };
-
-  const initiatePaystackPayment = () => {
-    const PaystackPop = (window as any).PaystackPop;
-    if (!PaystackPop) {
-      setError('Payment system is not available. Please refresh the page and try again.');
-      console.error('PaystackPop not found on window. Paystack script may not have loaded.');
-      return;
-    }
-    setPaymentProcessing(true);
-    setError('');
-    const formattedPhone = '+233' + phoneNumber;
-    const amountInPesewas = Math.round((currentLevelSettings?.price || 0) * 100);
-    
-    if (amountInPesewas <= 0) {
-      setPaymentProcessing(false);
-      setError('Invalid price configuration. Please contact the administrator.');
-      return;
-    }
-
-    const reference = 'SP_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9);
-
-    try {
-      const paystack = new PaystackPop();
-      paystack.newTransaction({
-        key: PAYSTACK_PUBLIC_KEY,
-        email: email,
-        amount: amountInPesewas,
-        currency: 'GHS',
-        ref: reference,
-        metadata: {
-          custom_fields: [
-            {
-              display_name: "Student Name",
-              variable_name: "student_name",
-              value: displayName
-            },
-            {
-              display_name: "Level",
-              variable_name: "level",
-              value: level
-            },
-            {
-              display_name: "Institution",
-              variable_name: "institution",
-              value: institution
-            }
-          ]
-        },
-        onSuccess: async (transaction: any) => {
-          try {
-            setLoading(true);
-            await authService.signup(
-              email,
-              password,
-              displayName,
-              institution,
-              formattedPhone,
-              level,
-              program,
-              'student',
-              transaction.reference || reference,
-              currentLevelSettings?.price
-            );
-            
-            // Allow 2 seconds for background sync to complete
-            await new Promise(resolve => setTimeout(resolve, 2000));
-            
-            onClose();
-
-            // Check for smart redirect to quiz
-            const pendingQuizId = sessionStorage.getItem('pendingQuizId');
-            if (pendingQuizId) {
-              sessionStorage.removeItem('pendingQuizId');
-              navigate(`/student/quiz/${pendingQuizId}`);
-              return;
-            }
-
-            navigate('/student');
-          } catch (err: any) {
-            setError(err.message);
-          } finally {
-            setLoading(false);
-            setPaymentProcessing(false);
-          }
-        },
-        onCancel: () => {
-          setPaymentProcessing(false);
-          setError('Payment was cancelled.');
-        }
-      });
-    } catch (err: any) {
-      setPaymentProcessing(false);
-      setError('Payment system failed to initialize. Please refresh and try again.');
-      console.error('Paystack initialization error:', err);
-    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -193,10 +71,6 @@ const AuthSlidePanel: React.FC<AuthSlidePanelProps> = ({ isOpen, onClose, initia
             setError("Please select your institution, level, and program.");
             return;
         }
-        if (isEnrollmentClosed) {
-            setError("Enrollment is currently closed for this level.");
-            return;
-        }
         if (password.length < 6) {
             setError("Password must be at least 6 characters long.");
             return;
@@ -207,10 +81,6 @@ const AuthSlidePanel: React.FC<AuthSlidePanelProps> = ({ isOpen, onClose, initia
             return;
         }
 
-        if (isPaymentRequired) {
-            initiatePaystackPayment();
-            return;
-        }
     }
 
     setLoading(true);
@@ -240,7 +110,7 @@ const AuthSlidePanel: React.FC<AuthSlidePanelProps> = ({ isOpen, onClose, initia
         return;
       }
 
-      navigate('/student');
+      navigate('/dispatch', { replace: true });
     } catch (err: any) {
       setError(err.message);
       setLoading(false); // Important: reset loading on error
@@ -253,7 +123,7 @@ const AuthSlidePanel: React.FC<AuthSlidePanelProps> = ({ isOpen, onClose, initia
   return (
     <>
       
-    <div className={`fixed inset-0 h-full w-full bg-white z-[101] transition-all duration-700 ease-in-out transform ${isOpen ? 'translate-y-0 opacity-100' : 'translate-y-12 opacity-0 pointer-events-none'} flex flex-col overflow-y-auto safe-pt`}>
+    <div className={`fixed inset-0 h-full w-full bg-white text-slate-900 z-[101] transition-all duration-700 ease-in-out transform ${isOpen ? 'translate-y-0 opacity-100' : 'translate-y-12 opacity-0 pointer-events-none'} flex flex-col overflow-y-auto safe-pt`}>
       <div className="min-h-screen w-full flex flex-col items-center py-10 px-6 sm:py-16">
         <div className="w-full max-w-md">
 
@@ -340,26 +210,26 @@ const AuthSlidePanel: React.FC<AuthSlidePanelProps> = ({ isOpen, onClose, initia
                               value={password} 
                               onChange={e => setPassword(e.target.value)} 
                               placeholder="••••••••" 
-                              className="w-full bg-white border border-slate-200 rounded-lg py-2.5 px-4 focus:border-[#1a732a] focus:ring-0 transition-all text-sm outline-none" 
+                              className="w-full bg-white border border-slate-200 rounded-lg py-2.5 pl-4 pr-10 text-slate-900 focus:border-[#1a732a] focus:ring-0 transition-all text-sm outline-none"
                               required 
                           />
                           <button
                               type="button"
-                              onClick={() => setShowPassword(!showPassword)}
+                              aria-label={showPassword ? 'Hide password' : 'Show password'}
+                              aria-pressed={showPassword}
+                              onClick={() => setShowPassword(visible => !visible)}
                               className="absolute right-3 top-1/2 -translate-y-1/2 text-black hover:text-black transition"
                           >
-                              <i className={`fas ${showPassword ? 'fa-eye-slash' : 'fa-eye'}`}></i>
+                              <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                                  <path d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                                  <circle cx="12" cy="12" r="3" />
+                                  {showPassword && <path d="m3 3 18 18" />}
+                              </svg>
                           </button>
                       </div>
                   </div>
                 </div>
 
-                {isPaymentRequired && isFormComplete && (
-                    <div className="bg-[#1a732a]/5 border border-[#1a732a]/10 rounded-xl p-6 text-center animate-in zoom-in-95">
-                        <p className="text-[9px] font-black uppercase tracking-widest text-[#1a732a] mb-1">Registration Fee</p>
-                        <p className="text-3xl font-black text-[#1a732a]">{currentLevelSettings?.price}<span className="text-xs ml-1 font-bold">GHS</span></p>
-                    </div>
-                )}
               </div>
             )}
 
@@ -377,19 +247,25 @@ const AuthSlidePanel: React.FC<AuthSlidePanelProps> = ({ isOpen, onClose, initia
                             value={password} 
                             onChange={e => setPassword(e.target.value)} 
                             placeholder="Enter your password" 
-                            className="w-full bg-white border border-slate-200 rounded-lg py-2.5 px-4 focus:border-[#1a732a] focus:ring-0 transition-all text-sm outline-none" 
+                            className="w-full bg-white border border-slate-200 rounded-lg py-2.5 pl-4 pr-10 text-slate-900 focus:border-[#1a732a] focus:ring-0 transition-all text-sm outline-none"
                             required 
                         />
                         <button
                             type="button"
-                            onClick={() => setShowPassword(!showPassword)}
+                            aria-label={showPassword ? 'Hide password' : 'Show password'}
+                            aria-pressed={showPassword}
+                            onClick={() => setShowPassword(visible => !visible)}
                             className="absolute right-3 top-1/2 -translate-y-1/2 text-black hover:text-black transition"
                         >
-                            <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2"><path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                            <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                                <path d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                                <circle cx="12" cy="12" r="3" />
+                                {showPassword && <path d="m3 3 18 18" />}
+                            </svg>
                         </button>
                     </div>
                     <div className="flex justify-end pt-0.5">
-                        <button type="button" onClick={() => setMode('forgot')} className="text-xs font-bold text-[#1a732a] hover:underline">Forgot password?</button>
+                        <button type="button" onClick={() => { setShowPassword(false); setMode('forgot'); }} className="text-xs font-bold text-[#1a732a] hover:underline">Forgot password?</button>
                     </div>
                 </div>
               </div>
@@ -404,7 +280,7 @@ const AuthSlidePanel: React.FC<AuthSlidePanelProps> = ({ isOpen, onClose, initia
                             </div>
                             <h3 className="text-lg font-black text-black">Email Sent!</h3>
                             <p className="text-black text-xs font-medium mt-1">Check your inbox for the reset link.</p>
-                            <button type="button" onClick={() => setMode('login')} className="mt-6 text-[10px] font-black uppercase tracking-widest text-[#1a732a] underline">Back to Login</button>
+                            <button type="button" onClick={() => { setShowPassword(false); setMode('login'); }} className="mt-6 text-[10px] font-black uppercase tracking-widest text-[#1a732a] underline">Back to Login</button>
                         </div>
                     ) : (
                         <div className="space-y-2">
@@ -418,14 +294,14 @@ const AuthSlidePanel: React.FC<AuthSlidePanelProps> = ({ isOpen, onClose, initia
             <div className="flex gap-4 pt-4">
                 <button 
                     type="submit" 
-                    disabled={loading || paymentProcessing || (mode === 'signup' && isEnrollmentClosed)}
+                    disabled={loading}
                     className="flex-1 bg-[#1a732a] text-white py-3.5 rounded-lg font-bold text-sm hover:bg-[#145920] transition-all shadow-lg active:scale-[0.98] disabled:opacity-50 flex items-center justify-center gap-2"
                 >
-                    {loading || paymentProcessing ? (
+                    {loading ? (
                         <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
                     ) : (
                         <>
-                            <span>{mode === 'login' ? 'Sign In' : mode === 'signup' ? (isEnrollmentClosed ? 'Enrollment Closed' : (isPaymentRequired ? 'Pay & Join Now' : 'Join Us')) : 'Reset Password'}</span>
+                            <span>{mode === 'login' ? 'Sign In' : mode === 'signup' ? 'Join Us' : 'Reset Password'}</span>
                             <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="3"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
                         </>
                     )}
@@ -440,6 +316,7 @@ const AuthSlidePanel: React.FC<AuthSlidePanelProps> = ({ isOpen, onClose, initia
                     onClick={() => {
                         if (mode === 'login' || mode === 'forgot') setMode('signup');
                         else setMode('login');
+                        setShowPassword(false);
                         setError('');
                     }} 
                     className="ml-1.5 text-[#1a732a] font-bold hover:underline"

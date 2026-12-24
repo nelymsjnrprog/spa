@@ -5,7 +5,7 @@ import { adminService } from '../services/adminService';
 import { institutionService, Institution } from '../services/institutionService';
 import { useAuth } from '../auth/AuthProvider';
 
-const StudentEnrollment: React.FC = () => {
+const StudentEnrollment: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
     const { profile } = useAuth();
     const [institutions, setInstitutions] = useState<Institution[]>([]);
     const [loading, setLoading] = useState(true);
@@ -26,6 +26,13 @@ const StudentEnrollment: React.FC = () => {
     const [showPassword, setShowPassword] = useState(false);
 
     const isSuperAdmin = adminService.getEffectivePermission(profile) === 'super_admin';
+    const PageWrapper = embedded ? React.Fragment : Container;
+    const fieldGridClass = embedded ? 'grid grid-cols-1 gap-0 sm:grid-cols-2' : 'grid grid-cols-1 gap-6 sm:grid-cols-2';
+    const fieldCellClass = embedded ? 'min-w-0 border border-slate-200 p-3' : '';
+    const fieldLabelClass = `block text-[10px] font-black uppercase tracking-widest ${embedded ? 'mb-1.5 text-slate-600' : 'mb-2 ml-1 text-black'}`;
+    const inputClass = embedded
+        ? 'w-full rounded-md border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-800 outline-none transition focus:border-primary-500 focus:ring-2 focus:ring-primary-100'
+        : 'w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-100 text-sm font-bold focus:ring-2 focus:ring-primary-500 outline-none transition-all';
 
     useEffect(() => {
         const unsubInst = institutionService.subscribeToInstitutions((data) => {
@@ -98,39 +105,43 @@ const StudentEnrollment: React.FC = () => {
 
     if (!isSuperAdmin) {
         return (
-            <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-                <Navbar />
-                <div className="text-center p-12">
-                    <i className="fas fa-shield-alt text-6xl text-slate-200 mb-4"></i>
-                    <h2 className="text-2xl font-black text-black">Super Admin Access Required</h2>
-                    <p className="text-black mt-2">Only Super Administrators can perform manual student enrollment.</p>
-                    <Link to="/admin" className="mt-6 inline-block bg-primary-600 text-white px-8 py-3 rounded-xl font-bold hover:bg-primary-700 transition">
-                        Return to Dashboard
-                    </Link>
-                </div>
+            <div className={embedded ? '' : 'min-h-screen bg-slate-50'}>
+                {!embedded && <Navbar />}
+                <PageWrapper>
+                    <div className="flex flex-col items-center justify-center py-16">
+                        <i className="fas fa-shield-alt text-5xl text-slate-200 mb-4"></i>
+                        <h2 className="text-2xl font-black text-black">Super Admin Access Required</h2>
+                        <p className="text-black mt-2">Only Super Administrators can perform manual student enrollment.</p>
+                        {!embedded && (
+                            <Link to="/admin" className="mt-6 inline-block bg-primary-600 text-white px-8 py-3 rounded-xl font-bold hover:bg-primary-700 transition">
+                                Return to Dashboard
+                            </Link>
+                        )}
+                    </div>
+                </PageWrapper>
             </div>
         );
     }
 
     return (
-        <div className="min-h-screen bg-slate-50">
-            <Navbar />
-            <Container>
-                <div className="mb-8">
-                    <Link to="/admin/settings" className="text-primary-600 text-sm font-bold flex items-center mb-2 hover:translate-x-[-4px] transition-transform w-fit">
-                        <i className="fas fa-arrow-left mr-2"></i> Back to Settings
-                    </Link>
-                    <h1 className="text-3xl font-black text-black tracking-tight">Student Enrollment</h1>
-                    <p className="text-black font-medium">Create and enroll students manually, bypassing public payment gates.</p>
+        <div className={embedded ? '' : 'min-h-screen bg-slate-50'}>
+            {!embedded && <Navbar />}
+            <PageWrapper>
+                <div className={embedded ? 'mb-4' : 'mb-8'}>
+                    {!embedded && (
+                        <Link to="/admin/settings" className="text-primary-600 text-sm font-bold flex items-center mb-2 hover:translate-x-[-4px] transition-transform w-fit">
+                            <i className="fas fa-arrow-left mr-2"></i> Back to Settings
+                        </Link>
+                    )}
+                    <h1 className={embedded ? 'text-xl font-black tracking-tight text-slate-900' : 'text-3xl font-black text-black tracking-tight'}>Student Enrollment</h1>
+                    {!embedded && <p className="text-black font-medium">Create and enroll students manually, bypassing public payment gates.</p>}
                 </div>
 
-                <div className="max-w-3xl mx-auto">
-
-                    <Card className="p-8 border-none shadow-2xl shadow-slate-200/60 relative overflow-hidden">
-                        {/* Decorative background accent */}
-                        <div className="absolute top-0 right-0 w-32 h-32 bg-primary-50 rounded-bl-[100px] -mr-16 -mt-16 opacity-50"></div>
+                <div className={embedded ? '' : 'mx-auto max-w-3xl'}>
+                    <Card className={embedded ? '!overflow-visible border border-slate-300 p-0 shadow-sm' : 'relative overflow-hidden border-none p-8 shadow-2xl shadow-slate-200/60'}>
+                        {!embedded && <div className="absolute top-0 right-0 -mr-16 -mt-16 h-32 w-32 rounded-bl-[100px] bg-primary-50 opacity-50"></div>}
                         
-                        <form onSubmit={handleSubmit} className="space-y-6 relative z-10">
+                        <form onSubmit={handleSubmit} className={embedded ? 'relative z-10' : 'relative z-10 space-y-6'}>
                             {error && (
                                 <div className="bg-red-50 border-l-4 border-red-500 p-4 rounded-r-xl animate-in slide-in-from-top-2">
                                     <p className="text-red-700 text-xs font-black uppercase tracking-widest">{error}</p>
@@ -141,52 +152,63 @@ const StudentEnrollment: React.FC = () => {
                                     <p className="text-emerald-700 text-xs font-black uppercase tracking-widest">{success}</p>
                                 </div>
                             )}
+                            {embedded && (
+                                <div className="sticky top-2 z-20 mb-3 border-b border-slate-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur">
+                                    <button
+                                        type="submit"
+                                        disabled={saving}
+                                        className="w-full rounded-lg bg-primary-600 px-4 py-3 text-xs font-black uppercase tracking-widest text-white transition hover:bg-primary-700 disabled:opacity-50"
+                                    >
+                                        {saving ? 'Creating Account...' : 'Create Student Account'}
+                                    </button>
+                                </div>
+                            )}
 
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                                        <div>
-                                            <label className="block text-[10px] font-black text-black uppercase tracking-widest mb-2 ml-1">Full Name *</label>
+                                    <div className={fieldGridClass}>
+                                        <div className={fieldCellClass}>
+                                            <label className={fieldLabelClass}>Full Name *</label>
                                             <input 
                                                 type="text" 
                                                 value={name} 
                                                 onChange={e => setName(e.target.value)} 
                                                 placeholder="e.g. John Doe" 
-                                                className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-100 text-sm font-bold focus:ring-2 focus:ring-primary-500 outline-none transition-all" 
+                                                className={inputClass}
                                                 required 
                                             />
                                         </div>
-                                        <div>
-                                            <label className="block text-[10px] font-black text-black uppercase tracking-widest mb-2 ml-1">Email Address *</label>
+                                        <div className={fieldCellClass}>
+                                            <label className={fieldLabelClass}>Email Address *</label>
                                             <input 
                                                 type="email" 
                                                 value={email} 
                                                 onChange={e => setEmail(e.target.value)} 
                                                 placeholder="student@example.com" 
-                                                className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-100 text-sm font-bold focus:ring-2 focus:ring-primary-500 outline-none transition-all" 
+                                                className={inputClass}
                                                 required 
                                             />
                                         </div>
                                     </div>
 
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                                        <div>
-                                            <label className="block text-[10px] font-black text-black uppercase tracking-widest mb-2 ml-1">Phone Number</label>
+                                    <div className={fieldGridClass}>
+                                        <div className={fieldCellClass}>
+                                            <label className={fieldLabelClass}>Phone Number</label>
                                             <input 
                                                 type="tel" 
                                                 value={phoneNumber} 
                                                 onChange={e => setPhoneNumber(e.target.value)} 
                                                 placeholder="e.g. 0244123456" 
-                                                className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-100 text-sm font-bold focus:ring-2 focus:ring-primary-500 outline-none transition-all" 
+                                                className={inputClass}
                                             />
                                         </div>
-                                        <div>
-                                            <label className="block text-[10px] font-black text-black uppercase tracking-widest mb-2 ml-1">Account Password *</label>
+                                        <div className={fieldCellClass}>
+                                            <label className={fieldLabelClass}>Account Password *</label>
                                             <div className="relative">
                                                 <input 
                                                     type={showPassword ? "text" : "password"} 
                                                     value={password} 
                                                     onChange={e => setPassword(e.target.value)} 
                                                     placeholder="Min 6 characters" 
-                                                    className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-100 text-sm font-bold focus:ring-2 focus:ring-primary-500 outline-none transition-all tracking-widest" 
+                                                    className={`${inputClass} ${embedded ? 'pr-11' : 'tracking-widest'}`}
                                                     required 
                                                 />
                                                 <button 
@@ -200,15 +222,15 @@ const StudentEnrollment: React.FC = () => {
                                         </div>
                                     </div>
 
-                            <hr className="border-slate-50" />
+                            {!embedded && <hr className="border-slate-50" />}
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                                <div>
-                                    <label className="block text-[10px] font-black text-black uppercase tracking-widest mb-2 ml-1">Institution *</label>
+                            <div className={fieldGridClass}>
+                                <div className={fieldCellClass}>
+                                    <label className={fieldLabelClass}>Institution *</label>
                                     <select 
                                         value={institution} 
                                         onChange={e => setInstitution(e.target.value)} 
-                                        className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-100 text-sm font-bold focus:ring-2 focus:ring-primary-500 outline-none transition-all"
+                                        className={inputClass}
                                         required
                                     >
                                         <option value="">Select Institution</option>
@@ -217,12 +239,12 @@ const StudentEnrollment: React.FC = () => {
                                         ))}
                                     </select>
                                 </div>
-                                <div>
-                                    <label className="block text-[10px] font-black text-black uppercase tracking-widest mb-2 ml-1">Academic Level *</label>
+                                <div className={fieldCellClass}>
+                                    <label className={fieldLabelClass}>Academic Level *</label>
                                     <select 
                                         value={level} 
                                         onChange={e => setLevel(e.target.value)} 
-                                        className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-100 text-sm font-bold focus:ring-2 focus:ring-primary-500 outline-none transition-all"
+                                        className={inputClass}
                                         required
                                     >
                                         <option value="100">Level 100</option>
@@ -233,12 +255,12 @@ const StudentEnrollment: React.FC = () => {
                                 </div>
                             </div>
 
-                            <div>
-                                <label className="block text-[10px] font-black text-black uppercase tracking-widest mb-2 ml-1">Academic Program *</label>
+                            <div className={embedded ? 'border border-slate-200 p-3' : ''}>
+                                <label className={fieldLabelClass}>Academic Program *</label>
                                 <select 
                                     value={program} 
                                     onChange={e => setProgram(e.target.value)} 
-                                    className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-100 text-sm font-bold focus:ring-2 focus:ring-primary-500 outline-none transition-all"
+                                    className={inputClass}
                                     required
                                 >
                                     <option value="">Select Program</option>
@@ -249,13 +271,13 @@ const StudentEnrollment: React.FC = () => {
                                 </select>
                             </div>
 
-                            <div className="bg-slate-50 p-6 rounded-2xl border border-slate-100">
-                                <label className="block text-[10px] font-black text-black uppercase tracking-widest mb-4">Enrollment Status Override</label>
+                            <div className={embedded ? 'border border-slate-200 bg-slate-50 p-3' : 'rounded-2xl border border-slate-100 bg-slate-50 p-6'}>
+                                <label className={`${fieldLabelClass} ${embedded ? 'mb-2' : 'mb-4 text-black'}`}>Enrollment Status Override</label>
                                 <div className="flex gap-4">
                                     <button
                                         type="button"
                                         onClick={() => setMembershipStatus('active')}
-                                        className={`flex-1 py-4 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${membershipStatus === 'active' 
+                                        className={`flex-1 ${embedded ? 'rounded-md py-2.5' : 'rounded-xl py-4'} text-xs font-black uppercase tracking-widest transition-all ${membershipStatus === 'active'
                                             ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-100' 
                                             : 'bg-white text-black border border-slate-200 hover:border-emerald-200 hover:text-emerald-600'
                                         }`}
@@ -265,7 +287,7 @@ const StudentEnrollment: React.FC = () => {
                                     <button
                                         type="button"
                                         onClick={() => setMembershipStatus('pending')}
-                                        className={`flex-1 py-4 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${membershipStatus === 'pending' 
+                                        className={`flex-1 ${embedded ? 'rounded-md py-2.5' : 'rounded-xl py-4'} text-xs font-black uppercase tracking-widest transition-all ${membershipStatus === 'pending'
                                             ? 'bg-amber-500 text-white shadow-lg shadow-amber-100' 
                                             : 'bg-white text-black border border-slate-200 hover:border-amber-200 hover:text-amber-500'
                                         }`}
@@ -275,18 +297,20 @@ const StudentEnrollment: React.FC = () => {
                                 </div>
                             </div>
 
-                            <button 
-                                type="submit" 
-                                disabled={saving} 
-                                className="w-full bg-primary-600 text-white py-4 rounded-xl font-black text-xs uppercase tracking-widest hover:bg-primary-700 transition-all shadow-xl shadow-primary-100 active:scale-95 disabled:opacity-50"
-                            >
-                                {saving ? <i className="fas fa-circle-notch animate-spin mr-2"></i> : <i className="fas fa-user-plus mr-2"></i>}
-                                {saving ? 'Processing Enrollment...' : 'Create & Enroll Student'}
-                            </button>
+                            {!embedded && (
+                                <button
+                                    type="submit"
+                                    disabled={saving}
+                                    className="w-full rounded-xl bg-primary-600 py-4 text-xs font-black uppercase tracking-widest text-white shadow-xl shadow-primary-100 transition-all hover:bg-primary-700 active:scale-95 disabled:opacity-50"
+                                >
+                                    {saving ? <i className="fas fa-circle-notch animate-spin mr-2"></i> : <i className="fas fa-user-plus mr-2"></i>}
+                                    {saving ? 'Processing Enrollment...' : 'Create & Enroll Student'}
+                                </button>
+                            )}
                         </form>
                     </Card>
                 </div>
-            </Container>
+            </PageWrapper>
         </div>
     );
 };

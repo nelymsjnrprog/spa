@@ -7,7 +7,7 @@ import { UserProfile, AdminPermission } from '../core/types';
 import { useAuth } from '../auth/AuthProvider';
 import { institutionService, Institution } from '../services/institutionService';
 
-const AdminRoles: React.FC = () => {
+const AdminRoles: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
    const { profile } = useAuth();
    const [users, setUsers] = useState<UserProfile[]>([]);
    const [institutions, setInstitutions] = useState<Institution[]>([]);
@@ -47,6 +47,7 @@ const AdminRoles: React.FC = () => {
 
    const effectivePerm = adminService.getEffectivePermission(profile);
    const isSuperAdmin = effectivePerm === 'super_admin';
+   const PageWrapper = embedded ? React.Fragment : Container;
 
    useEffect(() => {
       const unsubUsers = userService.subscribeToUsers((data) => {
@@ -201,200 +202,161 @@ const AdminRoles: React.FC = () => {
 
    if (!isSuperAdmin) {
       return (
-         <div className="min-h-screen bg-slate-50">
-            <Navbar />
-            <Container>
-               <div className="flex flex-col items-center justify-center py-32">
+         <div className={embedded ? '' : 'min-h-screen bg-slate-50'}>
+            {!embedded && <Navbar />}
+            <PageWrapper>
+               <div className="flex flex-col items-center justify-center py-16">
                   <i className="fas fa-shield-halved text-6xl text-slate-200 mb-6"></i>
                   <h1 className="text-2xl font-bold text-black mb-2">Access Restricted</h1>
                   <p className="text-black">Only Super Admins can manage admin roles and permissions.</p>
-                  <Link to="/admin/settings" className="mt-6 text-primary-600 font-bold hover:underline">
-                     <i className="fas fa-arrow-left mr-2"></i>Back to Settings
-                  </Link>
+                  {!embedded && (
+                     <Link to="/admin/settings" className="mt-6 text-primary-600 font-bold hover:underline">
+                        <i className="fas fa-arrow-left mr-2"></i>Back to Settings
+                     </Link>
+                  )}
                </div>
-            </Container>
+            </PageWrapper>
          </div>
       );
    }
 
    return (
-      <div className="min-h-screen bg-slate-50">
-         <Navbar />
-         <Container>
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end mb-8 gap-4">
+      <div className={embedded ? '' : 'min-h-screen bg-slate-50'}>
+         {!embedded && <Navbar />}
+         <PageWrapper>
+            <div className="flex flex-col sm:flex-row justify-between items-center mb-5 gap-3">
                <div>
-                  <Link to="/admin/settings" className="text-primary-600 text-sm font-bold flex items-center mb-2 hover:translate-x-[-4px] transition-transform w-fit">
-                     <i className="fas fa-arrow-left mr-2"></i> Back to Settings
-                  </Link>
-                  <h1 className="text-2xl sm:text-3xl font-bold text-black tracking-tight">Admin Roles & Permissions</h1>
-                  <p className="text-black font-medium text-sm sm:text-base">Manage who has access to what.</p>
+                  {!embedded && (
+                     <Link to="/admin/settings" className="text-primary-600 text-sm font-bold flex items-center mb-2 hover:translate-x-[-4px] transition-transform w-fit">
+                        <i className="fas fa-arrow-left mr-2"></i> Back to Settings
+                     </Link>
+                  )}
+                  <h1 className="text-xl font-bold text-black tracking-tight">Admin Roles</h1>
                </div>
                <button
                   onClick={() => setShowPromoteModal(true)}
-                  className="w-full sm:w-auto bg-primary-600 text-white px-6 py-3 rounded-xl font-bold hover:bg-primary-700 transition-all text-sm"
+                  className="w-full sm:w-auto bg-primary-600 text-white px-4 py-2.5 rounded-lg font-bold hover:bg-primary-700 transition-all text-sm"
                >
                   <i className="fas fa-user-plus mr-2"></i>Add Admin
                </button>
             </div>
 
-            {/* Permission Legend */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
-               <Card className="p-4 border-l-4 border-l-amber-500">
-                  <p className="text-[10px] font-black text-amber-600 uppercase tracking-widest mb-1">Super Admin</p>
-                  <p className="text-xs text-black">Full access to all institutions, levels, and administrative settings.</p>
-               </Card>
-               <Card className="p-4 border-l-4 border-l-primary-500">
-                  <p className="text-[10px] font-black text-primary-600 uppercase tracking-widest mb-1">Admin</p>
-                  <p className="text-xs text-black">Can manage quizzes and students for assigned institutions only.</p>
-               </Card>
-               <Card className="p-4 border-l-4 border-l-slate-400">
-                  <p className="text-[10px] font-black text-black uppercase tracking-widest mb-1">Viewer</p>
-                  <p className="text-xs text-black">Read-only access. Cannot modify institutions or examination data.</p>
-               </Card>
-            </div>
-
-            {/* Admin List */}
             {loading ? (
-               <Card className="p-20 text-center text-black font-bold uppercase tracking-widest animate-pulse">Loading Admins...</Card>
+               <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Loading admins...</div>
             ) : (
-               <Card className="overflow-hidden border-none shadow-xl shadow-slate-200/50">
-                  <div className="px-6 sm:px-8 py-5 bg-slate-900 text-white flex items-center justify-between">
-                     <h2 className="text-sm font-black uppercase tracking-widest flex items-center">
-                        <i className="fas fa-users-cog mr-2 text-primary-400"></i> Admin Registry
-                     </h2>
-                     <span className="text-[10px] font-black text-black uppercase tracking-widest">
-                        {admins.length} Admin{admins.length !== 1 ? 's' : ''}
-                     </span>
+               <div className="overflow-x-auto rounded-lg border border-slate-300 bg-white">
+                  <div className="border-b border-slate-300 bg-slate-50 px-4 py-2 text-xs font-medium text-slate-500">
+                     {admins.length} admin{admins.length !== 1 ? 's' : ''}
                   </div>
-                  <div className="divide-y divide-slate-50">
+                  <table className="w-full min-w-[1050px] border-collapse text-left text-xs">
+                     <thead>
+                        <tr className="bg-slate-100 text-slate-700">
+                           {['Administrator', 'Email', 'Status', 'Permission', 'Assigned institutions', 'Actions'].map((heading) => (
+                              <th key={heading} scope="col" className="border border-slate-300 px-3 py-3 text-[10px] font-black uppercase tracking-wide">
+                                 {heading}
+                              </th>
+                           ))}
+                        </tr>
+                     </thead>
+                     <tbody>
                      {admins.map(admin => {
                         const isOwner = adminService.isSystemOwner(admin.email);
                         const perm = adminService.getEffectivePermission(admin);
                         const isEditing = editingUser === admin.uid;
-                        const isOnline = admin.lastActiveAt && (Date.now() - admin.lastActiveAt) < 120000;
+                        const isOnline = !!admin.lastActiveAt && (Date.now() - admin.lastActiveAt) < 120000;
 
                         return (
-                           <div key={admin.uid} className="p-5 sm:p-6 hover:bg-slate-50/50 transition-colors">
-                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                                 {/* Identity */}
-                                 <div className="flex items-center space-x-4">
-                                    <div className="relative">
-                                       <div className={`w-12 h-12 rounded-2xl flex items-center justify-center font-black text-lg shadow-inner ${isOwner ? 'bg-amber-100 text-amber-700' : 'bg-primary-50 text-primary-600'}`}>
-                                          {admin.displayName?.charAt(0) || 'A'}
+                           <tr key={admin.uid} className="odd:bg-white even:bg-slate-50 hover:bg-sky-50">
+                              <td className="border border-slate-200 px-3 py-2.5 font-semibold text-slate-900">
+                                 <span>{admin.displayName || 'Unnamed'}</span>
+                                 {isOwner && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-800">Owner</span>}
+                              </td>
+                              <td className="border border-slate-200 px-3 py-2.5">{admin.email}</td>
+                              <td className="border border-slate-200 px-3 py-2.5">
+                                 <span className={`inline-flex items-center gap-1.5 ${isOnline ? 'text-emerald-700' : 'text-slate-500'}`}>
+                                    <span className={`h-2 w-2 rounded-full ${isOnline ? 'bg-emerald-500' : 'bg-slate-300'}`}></span>
+                                    {isOnline ? 'Online' : 'Offline'}
+                                 </span>
+                              </td>
+                              <td className="border border-slate-200 px-3 py-2.5">
+                                 {isEditing ? (
+                                    <select
+                                       value={editPermission}
+                                       onChange={(e) => setEditPermission(e.target.value as AdminPermission)}
+                                       aria-label={`Permission for ${admin.displayName}`}
+                                       className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold"
+                                    >
+                                       <option value="super_admin">Super Admin</option>
+                                       <option value="institution_admin">Admin</option>
+                                       <option value="viewer">Viewer</option>
+                                    </select>
+                                 ) : (
+                                    <span className="capitalize">{perm === 'institution_admin' ? 'Admin' : perm.replace('_', ' ')}</span>
+                                 )}
+                              </td>
+                              <td className="border border-slate-200 px-3 py-2.5">
+                                 {isEditing && editPermission === 'institution_admin' ? (
+                                    institutions.length > 0 ? (
+                                       <div className="flex flex-wrap gap-1.5">
+                                          {institutions.map((inst) => (
+                                             <button
+                                                key={inst.id}
+                                                type="button"
+                                                onClick={() => toggleInstitution(inst.name, editInstitutions, setEditInstitutions)}
+                                                className={`rounded border px-2 py-1 text-[10px] transition ${
+                                                   editInstitutions.includes(inst.name)
+                                                      ? 'border-primary-600 bg-primary-600 text-white'
+                                                      : 'border-slate-300 bg-white text-slate-600 hover:border-primary-400'
+                                                }`}
+                                             >
+                                                {inst.name}
+                                             </button>
+                                          ))}
                                        </div>
-                                       {isOnline && (
-                                          <span className="absolute -top-1 -right-1 w-3 h-3 bg-emerald-500 rounded-full border-2 border-white animate-pulse"></span>
-                                       )}
-                                    </div>
-                                    <div>
-                                       <div className="flex items-center space-x-2">
-                                          <p className="font-bold text-black">{admin.displayName}</p>
-                                          {isOwner && (
-                                             <span className="text-[8px] font-black bg-amber-500 text-white px-1.5 py-0.5 rounded-full uppercase">OWNER</span>
-                                          )}
-                                          {isOnline ? (
-                                             <span className="text-[8px] font-black bg-emerald-50 text-emerald-600 px-1.5 py-0.5 rounded-full uppercase">Online</span>
-                                          ) : (
-                                             <span className="text-[8px] font-black bg-slate-100 text-black px-1.5 py-0.5 rounded-full uppercase">Offline</span>
-                                          )}
-                                       </div>
-                                       <p className="text-[11px] text-black">{admin.email}</p>
-                                    </div>
-                                 </div>
-
-                                 {/* Permission Badge & Actions */}
-                                 <div className="flex items-center space-x-3">
-                                    {!isEditing ? (
-                                       <>
-                                          <span className={`text-[9px] font-black px-3 py-1.5 rounded-lg uppercase tracking-wider ${
-                                             perm === 'super_admin' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
-                                             perm === 'institution_admin' ? 'bg-primary-50 text-primary-700 border border-primary-200' :
-                                             'bg-slate-50 text-black border border-slate-200'
-                                          }`}>
-                                             {perm === 'institution_admin' ? 'Admin' : perm.replace('_', ' ')}
-                                          </span>
-                                          {(admin.assignedInstitutions || []).length > 0 && perm === 'institution_admin' && (
-                                             <div className="flex flex-wrap gap-1">
-                                                {admin.assignedInstitutions!.map(inst => (
-                                                   <span key={inst} className="text-[8px] font-bold bg-primary-100 text-primary-700 px-2 py-0.5 rounded uppercase tracking-tighter truncate max-w-[80px]">{inst}</span>
-                                                ))}
-                                             </div>
-                                          )}
-                                          {!isOwner && (
-                                             <div className="flex space-x-2">
-                                                <button
-                                                   onClick={() => handleEditClick(admin)}
-                                                   className="text-[10px] font-black text-primary-600 hover:text-primary-800 uppercase tracking-widest"
-                                                >
-                                                   Edit
-                                                </button>
-                                                <button
-                                                   onClick={() => handleRemove(admin)}
-                                                   className="text-[10px] font-black text-red-500 hover:text-red-700 uppercase tracking-widest"
-                                                >
-                                                   Remove
-                                                </button>
-                                             </div>
-                                          )}
-                                       </>
                                     ) : (
-                                       /* Edit Mode */
-                                       <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 w-full sm:w-auto">
-                                          <select
-                                             value={editPermission}
-                                             onChange={(e) => setEditPermission(e.target.value as AdminPermission)}
-                                             title="Permission Level"
-                                             className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-sm font-bold"
-                                          >
-                                             <option value="super_admin">Super Admin</option>
-                                             <option value="institution_admin">Admin</option>
-                                             <option value="viewer">Viewer</option>
-                                          </select>
-                                          {editPermission === 'institution_admin' && (
-                                             <div className="flex flex-wrap gap-2 max-w-xs">
-                                                {institutions.map(inst => (
-                                                   <button
-                                                      key={inst.id}
-                                                      type="button"
-                                                      onClick={() => toggleInstitution(inst.name, editInstitutions, setEditInstitutions)}
-                                                      className={`px-3 py-1.5 rounded-lg text-[10px] font-bold border-2 transition uppercase ${
-                                                         editInstitutions.includes(inst.name)
-                                                            ? 'bg-primary-600 border-primary-600 text-white'
-                                                            : 'bg-white border-slate-200 text-black hover:border-primary-200'
-                                                      }`}
-                                                   >
-                                                      {inst.name}
-                                                   </button>
-                                                ))}
-                                             </div>
-                                          )}
-                                          <div className="flex space-x-2">
-                                             <button
-                                                onClick={() => handleSave(admin.uid)}
-                                                disabled={saving}
-                                                className="px-4 py-2 bg-primary-600 text-white rounded-lg text-xs font-bold hover:bg-primary-700 transition disabled:opacity-50"
-                                             >
-                                                {saving ? <i className="fas fa-circle-notch animate-spin"></i> : 'Save'}
-                                             </button>
-                                             <button
-                                                onClick={() => setEditingUser(null)}
-                                                className="px-4 py-2 bg-slate-100 text-black rounded-lg text-xs font-bold hover:bg-slate-200 transition"
-                                             >
-                                                Cancel
-                                             </button>
-                                          </div>
-                                       </div>
-                                    )}
-                                 </div>
-                              </div>
-                           </div>
+                                       <span>No institutions</span>
+                                    )
+                                 ) : perm === 'super_admin' ? (
+                                    'All institutions'
+                                 ) : (admin.assignedInstitutions || []).join(', ') || 'None assigned'}
+                              </td>
+                              <td className="border border-slate-200 px-3 py-2.5">
+                                 {isEditing ? (
+                                    <div className="flex items-center gap-2">
+                                       <button
+                                          onClick={() => handleSave(admin.uid)}
+                                          disabled={saving}
+                                          className="rounded-md bg-primary-600 px-3 py-1.5 font-semibold text-white hover:bg-primary-700 disabled:opacity-50"
+                                       >
+                                          {saving ? <i className="fas fa-circle-notch animate-spin"></i> : 'Save'}
+                                       </button>
+                                       <button
+                                          onClick={() => setEditingUser(null)}
+                                          className="rounded-md border border-slate-300 px-3 py-1.5 font-semibold text-slate-600 hover:bg-white"
+                                       >
+                                          Cancel
+                                       </button>
+                                    </div>
+                                 ) : isOwner ? (
+                                    <span className="text-slate-400">—</span>
+                                 ) : (
+                                    <div className="flex items-center gap-3">
+                                       <button onClick={() => handleEditClick(admin)} className="font-semibold text-primary-700 hover:underline">Edit</button>
+                                       <button onClick={() => handleRemove(admin)} className="font-semibold text-red-600 hover:underline">Remove</button>
+                                    </div>
+                                 )}
+                              </td>
+                           </tr>
                         );
                      })}
                      {admins.length === 0 && (
-                        <div className="p-20 text-center text-black text-sm">No admin accounts found.</div>
+                        <tr>
+                           <td colSpan={6} className="border border-slate-200 px-4 py-12 text-center text-slate-500">No admin accounts found.</td>
+                        </tr>
                      )}
-                  </div>
-               </Card>
+                     </tbody>
+                  </table>
+               </div>
             )}
 
             {/* Add Admin Modal */}
@@ -553,7 +515,7 @@ const AdminRoles: React.FC = () => {
                   </Card>
                </div>
             )}
-         </Container>
+         </PageWrapper>
 
          <Modal
             isOpen={!!confirmModal}
