@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { FirebaseError } from 'firebase/app';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 import AuthSlidePanel from './AuthSlidePanel';
@@ -140,9 +141,11 @@ const StudentQuizDemo: React.FC<{ activeScene: number }> = ({ activeScene }) => 
 const LandingPage: React.FC = () => {
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const { user, loading: authLoading } = useAuth();
+  const { user, role, loading: authLoading, authError, logout } = useAuth();
   const [activeScene, setActiveScene] = useState(0);
   const heroRef = useRef<HTMLElement | null>(null);
+  const [dashboardLoading, setDashboardLoading] = useState(false);
+  const [dashboardError, setDashboardError] = useState<string | null>(null);
   
   // Auth Panel State
   const [isAuthOpen, setIsAuthOpen] = useState(pathname === '/login');
@@ -180,6 +183,39 @@ const LandingPage: React.FC = () => {
     setIsAuthOpen(true);
   };
 
+  const openDashboard = async () => {
+    if (!user || !role || dashboardLoading) return;
+
+    setDashboardError(null);
+    setDashboardLoading(true);
+
+    try {
+      await user.getIdToken();
+      navigate(role === 'admin' ? '/admin' : '/student');
+    } catch (error) {
+      console.error('Dashboard session verification failed:', error);
+
+      const isInvalidSession = error instanceof FirebaseError && [
+        'auth/invalid-user-token',
+        'auth/user-token-expired',
+        'auth/user-disabled',
+      ].includes(error.code);
+
+      if (isInvalidSession) {
+        try {
+          await logout();
+        } catch (logoutError) {
+          console.error('Unable to clear invalid authentication session:', logoutError);
+          setDashboardError('We could not clear your expired session. Please reload the page.');
+        }
+      } else {
+        setDashboardError('Could not verify your session. Check your connection and try again.');
+      }
+    } finally {
+      setDashboardLoading(false);
+    }
+  };
+
   useEffect(() => {
     const timer = setInterval(() => {
       setActiveScene((prev) => (prev + 1) % 3);
@@ -206,6 +242,7 @@ const LandingPage: React.FC = () => {
       hero.style.setProperty('--art-scale', `${1 + progress * 0.08}`);
       hero.style.setProperty('--art-opacity', `${1 - progress * 0.75}`);
       hero.style.setProperty('--actions-opacity', `${Math.max(0, 1 - progress * 1.3)}`);
+      hero.classList.toggle('landing-actions-hidden', progress >= 0.7);
     };
 
     window.addEventListener('resize', pinHero);
@@ -250,43 +287,41 @@ const LandingPage: React.FC = () => {
 
       {/* Hero Section */}
       <section ref={heroRef} className="landing-hero relative isolate overflow-hidden px-6">
-        <svg
-          className="landing-hero-art"
-          viewBox="0 0 360 580"
-          role="presentation"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <defs>
-            <linearGradient id="s" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="580">
-              <stop offset="0" stopColor="#021207" />
-              <stop offset=".7" stopColor="#03190a" />
-              <stop offset="1" stopColor="#06280f" stopOpacity=".5" />
-            </linearGradient>
-            <filter id="b" x="-40%" y="-20%" width="180%" height="140%">
-              <feGaussianBlur stdDeviation="16" />
-            </filter>
-            <g id="fig">
-              <path d="M152 190L144 214C124 218 104 224 97 242C92 256 88 276 84 296L93 301C88 332 87 362 83 392C78 412 78 428 86 433C94 436 98 426 95 413C99 382 105 344 112 301L118 266C119 302 131 330 130 358C128 390 112 414 112 446C110 490 116 530 114 580H254C250 530 254 486 249 446C245 414 232 390 232 358C232 326 242 300 244 264L253 301C260 340 265 382 271 413C268 426 272 436 280 433C288 428 287 412 282 392C278 362 277 332 272 301L282 296C277 272 273 250 266 237C258 224 240 219 222 213C212 208 206 202 205 194V168C209 172 217 175 224 174C233 173 237 167 236 158C240 156 240 153 237 150C241 148 242 145 239 142C244 141 249 139 247 134C243 127 238 120 239 113C241 100 239 90 232 82C222 70 206 66 190 69C166 73 154 92 152 118Z" />
-              <path d="M196 69C166 68 148 86 145 116C142 146 146 172 138 200C131 226 122 254 126 292L133 281L137 298L145 283L152 296L158 278L167 286C163 256 171 228 182 204C190 182 192 156 190 132C196 112 206 92 222 80C214 73 206 69 196 69Z" />
-            </g>
-          </defs>
-          <use href="#fig" fill="#8ef09a" opacity=".45" filter="url(#b)" transform="translate(-12 -4)" />
-          <use href="#fig" fill="url(#s)" />
-        </svg>
+        <img className="landing-hero-art" src="/student.webp" alt="" aria-hidden="true" />
         <div className="landing-hero-content">
           <h1 className="sr-only">SmartPrepAca – Online Exam Preparation</h1>
           <div className="landing-hero-actions">
             {authLoading ? (
-              <span className="sr-only">Loading account</span>
+              <div className="landing-session-status" role="status">
+                <span className="landing-session-spinner" aria-hidden="true"></span>
+                Checking your session…
+              </div>
+            ) : user && role ? (
+              <>
+                <button
+                  type="button"
+                  onClick={openDashboard}
+                  disabled={dashboardLoading}
+                  className="landing-dashboard-button"
+                >
+                  {dashboardLoading ? (
+                    <>
+                      <span className="landing-session-spinner" aria-hidden="true"></span>
+                      Opening dashboard…
+                    </>
+                  ) : 'Go to Dashboard'}
+                </button>
+                {dashboardError && <span className="landing-dashboard-error" role="alert">{dashboardError}</span>}
+              </>
             ) : user ? (
-              <button
-                type="button"
-                onClick={() => navigate('/dispatch')}
-                className="landing-auth-tab landing-auth-tab--active"
-              >
-                Go to Dashboard
-              </button>
+              <div className="landing-session-status" role="status">
+                {dashboardError || authError || 'Checking your account…'}
+                {(dashboardError || authError) && (
+                  <button type="button" onClick={() => window.location.reload()} className="landing-session-retry">
+                    Reload
+                  </button>
+                )}
+              </div>
             ) : (
               <div className="landing-auth-tabs" role="group" aria-label="Account access">
                 <button
@@ -389,15 +424,34 @@ const LandingPage: React.FC = () => {
 
         <div className="end reveal-on-scroll">
           <h2>Ready when you are</h2>
-          {!authLoading && (
+          {authLoading ? (
+            <div className="landing-session-status" role="status">
+              <span className="landing-session-spinner" aria-hidden="true"></span>
+              Checking your session…
+            </div>
+          ) : user && role ? (
             <button
               type="button"
-              onClick={() => user ? navigate('/dispatch') : openAuth('signup')}
+              onClick={openDashboard}
+              disabled={dashboardLoading}
               className="landing-register-button"
             >
-              {user ? 'Go to Dashboard' : 'Register'}
+              {dashboardLoading ? 'Opening dashboard…' : 'Go to Dashboard'}
+            </button>
+          ) : user ? (
+            <p className="landing-end-status" role="status">
+              {authError || 'Checking your account…'}
+            </p>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openAuth('signup')}
+              className="landing-register-button"
+            >
+              Register
             </button>
           )}
+          {dashboardError && <p className="landing-end-status" role="alert">{dashboardError}</p>}
         </div>
 
         <footer className="landing-footer">

@@ -40,7 +40,7 @@ export interface PaymentRecord {
   email: string;
   formLevel: string;
   amount: number;
-  status: 'success' | 'pending' | 'failed';
+  status: 'success' | 'pending' | 'failed' | 'revoked';
   reference: string;
   userId?: string;
   isRenewal?: boolean;

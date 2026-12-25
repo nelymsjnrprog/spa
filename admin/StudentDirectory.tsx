@@ -8,6 +8,7 @@ import { db } from '../core/firebase';
 import { UserProfile, PaymentRecord } from '../core/types';
 import { useAuth } from '../auth/AuthProvider';
 import { institutionService, Institution } from '../services/institutionService';
+import { membershipService } from '../services/membershipService';
 
 type PaymentFilter = 'all' | 'paid' | 'unpaid';
 type AccountFilter = 'all' | 'active' | 'blocked';
@@ -203,12 +204,14 @@ const StudentDirectory: React.FC<{ embedded?: boolean }> = ({ embedded = false }
         await adminService.logAction(user!.uid, profile!.displayName, 'STUDENT_PAID_MANUAL',
           `Manually marked ${student.displayName} as PAID`);
       } else if (type === 'mark_unpaid') {
-        await userService.updateUserProfile(student.uid, { 
-          membershipStatus: 'pending',
-          paid: false
-        });
-        await adminService.logAction(user!.uid, profile!.displayName, 'STUDENT_UNPAID_MANUAL',
-          `Manually marked ${student.displayName} as UNPAID`);
+        const revokedPaymentIds = new Set(await membershipService.revokeStudentPayments(student));
+        setPayments(current => current.map(payment => (
+          payment.id && revokedPaymentIds.has(payment.id)
+            ? { ...payment, status: 'revoked' }
+            : payment
+        )));
+        await adminService.logAction(user!.uid, profile!.displayName, 'STUDENT_PAYMENT_REVOKED',
+          `Revoked successful payment records for ${student.displayName} across all levels`);
       }
     } catch (err: any) {
       console.error(`Action [${type}] failed:`, err);
@@ -528,7 +531,7 @@ const StudentDirectory: React.FC<{ embedded?: boolean }> = ({ embedded = false }
               <p>Grant full access to this student? They will be marked as having paid manually.</p>
             )}
             {confirmModal.type === 'mark_unpaid' && (
-              <p>Revoke manual payment status? The student may lose access to premium modules.</p>
+              <p>Revoke all successful payments for this student across every level? Their premium access will be removed, but payment records will remain in the registry as revoked.</p>
             )}
           </div>
         )}

@@ -152,6 +152,7 @@ const PaymentRegistry: React.FC = () => {
                      <option value="success">Successful</option>
                      <option value="pending">Pending</option>
                      <option value="failed">Failed</option>
+                     <option value="revoked">Revoked</option>
                   </select>
                </label>
             </div>

@@ -10,6 +10,7 @@ interface AuthContextType {
   profile: UserProfile | null;
   role: UserRole | null;
   loading: boolean;
+  authError: string | null;
   membershipSettings: MembershipSettings | null;
   isLocked: boolean;
   logout: () => Promise<void>;
@@ -27,6 +28,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [role, setRole] = useState<UserRole | null>(null);
   const [membershipSettings, setMembershipSettings] = useState<MembershipSettings | null>(null);
   const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
     let unsubscribeProfile: (() => void) | null = null;
@@ -37,10 +39,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         unsubscribeProfile = null;
       }
 
-      setUser(firebaseUser);
-
       if (firebaseUser) {
         setLoading(true);
+        setAuthError(null);
+        setProfile(null);
+        setRole(null);
+        setUser(firebaseUser);
         const docRef = doc(db, "users", firebaseUser.uid);
         const isSystemOwner = firebaseUser.uid === SYSTEM_OWNER_UID ||
           firebaseUser.email?.toLowerCase() === SYSTEM_OWNER_EMAIL;
@@ -61,6 +65,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               const data = snap.data() as UserProfile;
 
               setProfile(data);
+              setAuthError(null);
               // Default to 'student' if role is missing to prevent "Profile Not Resolved" screen
               // Default to 'student' if role is missing to prevent "Profile Not Resolved" screen
               setRole(isSystemOwner ? "admin" : (data.role || "student"));
@@ -105,18 +110,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           }, (error) => {
             console.error("Profile sync error:", error);
-            if (isSystemOwner) setRole("admin");
+            setProfile(null);
+            setRole(null);
+            setAuthError("We couldn't verify your account. Check your connection and reload.");
             setLoading(false);
           });
         } catch (error) {
           console.error("Auth initialization failure:", error);
-          if (isSystemOwner) setRole("admin");
+          setProfile(null);
+          setRole(null);
+          setAuthError("We couldn't verify your account. Check your connection and reload.");
           setLoading(false);
         }
       } else {
         // No firebase user exists (unauthenticated guest)
+        setUser(null);
         setProfile(null);
         setRole(null);
+        setAuthError(null);
         setLoading(false);
       }
     });
@@ -151,10 +162,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
     setProfile(null);
     setRole(null);
+    setAuthError(null);
   };
 
   return (
-    <AuthContext.Provider value={{ user, profile, role, loading: effectiveLoading, membershipSettings, isLocked, logout }}>
+    <AuthContext.Provider value={{ user, profile, role, loading: effectiveLoading, authError, membershipSettings, isLocked, logout }}>
       {children}
     </AuthContext.Provider>
   );

@@ -1,7 +1,8 @@
 import { db, functions } from "../core/firebase";
 import { httpsCallable } from "firebase/functions";
 import {
-  doc, getDoc, setDoc, onSnapshot, collection, query, orderBy, limit, getDocs, where
+  doc, getDoc, setDoc, onSnapshot, collection, query, orderBy, limit, getDocs, where,
+  writeBatch, DocumentReference
 } from "firebase/firestore";
 import { MembershipSettings, MembershipLevelSettings, PaymentRecord, UserProfile } from "../core/types";
 
@@ -34,6 +35,55 @@ const levelToFormKey = (level: string): keyof MembershipSettings => {
  * membershipService — Membership Settings & Payment Records
  */
 export const membershipService = {
+
+  /**
+   * Revoke all successful payments linked to a student and reset membership access.
+   */
+  async revokeStudentPayments(student: Pick<UserProfile, "uid" | "email">): Promise<string[]> {
+    const paymentsCollection = collection(db, "payments");
+    const paymentQueries = [
+      getDocs(query(paymentsCollection, where("userId", "==", student.uid))),
+    ];
+    const email = student.email?.trim();
+    if (email) {
+      paymentQueries.push(getDocs(query(paymentsCollection, where("email", "==", email))));
+      const normalizedEmail = email.toLowerCase();
+      if (normalizedEmail !== email) {
+        paymentQueries.push(getDocs(query(paymentsCollection, where("email", "==", normalizedEmail))));
+      }
+    }
+    const paymentSnapshots = await Promise.all(paymentQueries);
+
+    const paymentRefs = new Map<string, DocumentReference>();
+    for (const paymentDoc of paymentSnapshots.flatMap(snapshot => snapshot.docs)) {
+      if (paymentDoc.data().status === "success") {
+        paymentRefs.set(paymentDoc.id, paymentDoc.ref);
+      }
+    }
+
+    const paymentEntries = [...paymentRefs.entries()];
+    const userRef = doc(db, "users", student.uid);
+    if (paymentEntries.length === 0) {
+      const batch = writeBatch(db);
+      batch.update(userRef, { membershipStatus: "pending", paid: false });
+      await batch.commit();
+      return [];
+    }
+
+    for (let start = 0; start < paymentEntries.length; start += 499) {
+      const entries = paymentEntries.slice(start, start + 499);
+      const batch = writeBatch(db);
+      for (const [, paymentRef] of entries) {
+        batch.update(paymentRef, { status: "revoked" });
+      }
+      if (start + entries.length === paymentEntries.length) {
+        batch.update(userRef, { membershipStatus: "pending", paid: false });
+      }
+      await batch.commit();
+    }
+
+    return paymentEntries.map(([paymentId]) => paymentId);
+  },
 
   /**
    * Get membership settings (one-time fetch)

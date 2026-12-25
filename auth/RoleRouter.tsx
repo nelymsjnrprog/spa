@@ -15,13 +15,13 @@ const RoleRouter: React.FC = () => {
   const navigationAttempted = useRef(false);
 
   useEffect(() => {
-    if (loading || !user || navigationAttempted.current) return;
+    if (loading || !user || !role || navigationAttempted.current) return;
 
     navigationAttempted.current = true;
 
     if (role === 'admin') {
       navigate('/admin', { replace: true });
-    } else {
+    } else if (role === 'student') {
       navigate('/student', { replace: true });
     }
   }, [loading, user, role, navigate]);

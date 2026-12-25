@@ -36,6 +36,10 @@ export const RoleGuard: React.FC<{ children: React.ReactNode; allowedRole: UserR
     return null;
   }
 
+  if (!role) {
+    return <Navigate to="/" replace />;
+  }
+
   // If role doesn't match, redirect to their own legitimate dashboard
   if (role !== allowedRole) {
     const fallback = role === 'admin' ? '/admin' : '/student';
